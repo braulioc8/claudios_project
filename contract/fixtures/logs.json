@@ -1,0 +1,35 @@
+[
+  {
+    "connectionId": "conn-aws-1",
+    "service": "AWS/Lambda",
+    "at": "2026-12-12T17:52:13Z",
+    "level": "error",
+    "message": "claudios-chaos: Simulated failure (scenario lambda-errors)",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-sb-1",
+    "service": "supabase/api",
+    "at": "2026-12-12T17:50:02Z",
+    "level": "warn",
+    "message": "POST /rest/v1/orders 429 Too Many Requests (apikey=[redacted])",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-sb-1",
+    "service": "supabase/database",
+    "at": "2026-12-12T17:41:40Z",
+    "level": "info",
+    "message": "connection authorized: user=[redacted] database=postgres",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]

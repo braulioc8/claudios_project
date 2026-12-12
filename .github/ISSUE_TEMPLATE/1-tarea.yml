@@ -1,0 +1,37 @@
+name: Tarea
+description: Algo que construir o cambiar en el producto
+title: "[Tarea] "
+labels: ["tipo: tarea"]
+body:
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: Objetivo
+      description: Qué gana el usuario o el equipo cuando esto esté hecho, en una o dos frases.
+    validations:
+      required: true
+  - type: textarea
+    id: alcance
+    attributes:
+      label: Alcance
+      description: Qué entra y qué no. Archivos o carpetas que se tocarán (ver los dueños en docs/PLAN.md §3).
+    validations:
+      required: true
+  - type: textarea
+    id: hecho
+    attributes:
+      label: Criterio de hecho
+      description: Cómo se comprueba que funciona; lo que quien revise va a probar.
+      placeholder: "- [ ] ...\n- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: depende
+    attributes:
+      label: Depende de
+      description: "Issues que deben estar listos antes (#N). Vacío si arranca ya, contra las fixtures."
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto
+      description: Enlaces, decisiones, investigaciones relacionadas.

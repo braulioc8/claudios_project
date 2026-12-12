@@ -1,0 +1,30 @@
+[
+  {
+    "id": "conn-aws-1",
+    "provider": "aws",
+    "name": "claudios-demo",
+    "externalAccountId": "111122223333",
+    "status": "connected",
+    "regions": [
+      "us-east-2"
+    ],
+    "lastSyncAt": "2026-12-12T18:00:00Z"
+  },
+  {
+    "id": "conn-sb-1",
+    "provider": "supabase",
+    "name": "tienda-escolar",
+    "externalAccountId": "abcdefghijklmnop",
+    "status": "connected",
+    "lastSyncAt": "2026-12-12T17:59:00Z"
+  },
+  {
+    "id": "conn-fb-1",
+    "provider": "firebase",
+    "name": "app-asistencia",
+    "externalAccountId": "app-asistencia-1234",
+    "status": "error",
+    "lastSyncAt": "2026-12-12T16:00:00Z",
+    "error": "El token de Google expiró; vuelve a conectar la cuenta."
+  }
+]

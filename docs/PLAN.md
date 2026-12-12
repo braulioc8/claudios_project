@@ -1,0 +1,162 @@
+# Plan de Claudios (v0.1.0, entrega del hackathon)
+
+Qué construimos, cómo y quién responde por cada parte. Las reglas de trabajo están en
+[`../CONTRIBUTING.md`](../CONTRIBUTING.md); las decisiones y sus razones, en [`decisions/`](decisions/).
+
+## 1. Qué construimos y por qué
+
+**El problema.** La consola de AWS tiene cientos de servicios, cada uno con su página y sus métricas, y los costos
+viven en otra parte. Para saber cómo está tu proyecto saltas entre diez pantallas; si además usas Supabase o
+Firebase, entre tres proveedores. Te enteras de un error o de una factura alta cuando ya pasó.
+
+**La herramienta.** Conectas tus cuentas una vez y ves en un solo tablero **todo lo que usas**: cada servicio con su
+salud, sus métricas, sus registros y su costo. Fijas lo que te importa y defines alertas que te llegan por correo.
+
+**Por qué se puede ver "todo AWS".** Casi todos los servicios de AWS publican sus métricas en CloudWatch, cada uno en
+su espacio `AWS/<Servicio>`. Un solo conector **descubre qué servicios usa la cuenta** (`ListMetrics`) y trae
+cualquiera de sus métricas (`GetMetricData`), sin código por servicio.
+
+**Por qué no te pierdes como en AWS.** Mostrar todo tal cual recrearía la confusión. Un **catálogo curado** define,
+para los servicios más usados (Lambda, API Gateway, DynamoDB, S3, EC2, RDS, SQS, Bedrock…), qué métricas importan,
+con nombre claro y un umbral de alerta sugerido. El resto aparece con una vista genérica. Cualquier métrica se puede
+fijar en el tablero.
+
+**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** Porque el nuestro (1) se arma solo con lo que
+usas, (2) junta salud y costo de cada servicio, (3) junta varias cuentas y proveedores, y (4) explica en español
+claro qué pasa y qué revisar.
+
+## 2. Arquitectura
+
+```
+Navegador (React)  --> API Gateway --> Lambda "api" --> conectores --> AWS (rol de solo lectura en la cuenta del usuario)
+  en Amplify Hosting                       |                      \-> Supabase (OAuth)   \-> Google/Firebase (OAuth)
+  con login de Cognito                     |-> DynamoDB (conexiones, reglas, alertas, tableros, caché con TTL)
+                                           |-> Secrets Manager (tokens OAuth cifrados)
+                                           \-> Bedrock (asistente que consulta nuestra propia API)
+EventBridge Scheduler (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo) + DynamoDB
+Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nuestra propia cuenta)
+```
+
+- **Consultamos en vivo con caché corta;** no copiamos series de tiempo a nuestra base. Menos piezas, menos fallos.
+- **Conectar AWS en un clic.** Un enlace de CloudFormation "quick-create" crea en la cuenta del usuario un rol de solo
+  lectura (métricas, alarmas, registros, costos) que confía en nuestra cuenta con un `ExternalId` único (un código
+  que impide que otro use ese rol). Nuestra Lambda lo asume con STS. Nunca guardamos llaves. Es el método de Datadog
+  y Grafana, y muestra buen uso de IAM al jurado.
+- **Supabase y Firebase con OAuth.** Botón "Conectar" → el usuario autoriza → recibimos un token de solo lectura, que
+  guardamos cifrado en Secrets Manager.
+  - Supabase: una OAuth App de la organización y la Management API (`api.supabase.com/v1`: proyectos, conteo de
+    peticiones, registros). Alternativa si la OAuth no alcanza: su endpoint de métricas tipo Prometheus.
+  - Firebase/Google: un OAuth Client en modo Testing, con permisos `monitoring.read`, `logging.read` y
+    `cloudplatformprojects.readonly`; métricas por Cloud Monitoring (`timeSeries.list`) y errores por Cloud Logging.
+    Los costos de Firebase llegan por la exportación de facturación a BigQuery, sin garantía de demora: se muestran
+    como `estimated` o se omiten.
+  - Los endpoints exactos se verifican al construir cada conector.
+- **Costos de AWS:** Cost Explorer agrupado por servicio. Cada consulta cuesta USD 0.01, así que se guarda en caché
+  (DynamoDB con TTL). `GetMetricData` cuesta USD 0.01 por cada 1 000 métricas pedidas.
+- **Regiones:** las métricas son por región; cada conexión guarda sus regiones y el descubrimiento las recorre.
+- **Alertas:** reglas propias sobre cualquier métrica o sobre el gasto del mes, evaluadas cada minuto; correo por SNS
+  (cada destinatario confirma su suscripción). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
+- **Asistente de IA:** chat con Bedrock (Converse con herramientas) que consulta nuestra propia API: "¿por qué subió
+  mi factura?", "¿qué falló a las 3 pm?". Si el jurado valora el "toolkit de integración" del reto (probablemente
+  el Agent Toolkit for AWS / AWS MCP Server), se integra aquí; hay que confirmarlo en el Discord del evento.
+- **Login:** Cognito con los usuarios del equipo. Los visitantes ven el espacio de demo; conectar cuentas, crear
+  reglas y simular incidentes exige iniciar sesión.
+
+**Tecnologías:** tablero en React + TypeScript (Vite); backend en Python 3.12 con boto3 en Lambda; infraestructura en
+AWS SAM; región `us-east-2`. Razones y alternativas en [`decisions/0004-tecnologias.md`](decisions/0004-tecnologias.md).
+Los datos de cada API (precios, límites, permisos) están en [`knowledge/proveedores.md`](knowledge/proveedores.md).
+
+## 3. Estructura del repositorio y dueños
+
+| Carpeta | Qué es | Rol dueño |
+|---|---|---|
+| `apps/web/` | El tablero | Tablero |
+| `backend/connectors/`, `backend/catalog/` | Conectores de AWS, Supabase y Firebase, y el catálogo curado | Conexiones |
+| `infra/connect-role.yaml` | Plantilla del rol de solo lectura para la cuenta del usuario | Conexiones |
+| `backend/functions/alerts/`, `backend/functions/chaos/` | Evaluador de alertas y simulador de incidentes | Alertas |
+| `backend/functions/api/`, `backend/functions/copilot/`, `backend/shared/` | API, asistente, utilidades comunes | Plataforma |
+| `infra/template.yaml` | Pila SAM de toda la aplicación | Plataforma |
+| `contract/` | Formato de datos, fixtures y su validador (cambios por PR pequeño) | Plataforma |
+| `.github/`, `scripts/` | Plantillas, etiquetas, checks y automatizaciones del flujo | Plataforma |
+| `docs/` | Plan, proceso, decisiones, base de conocimiento, investigaciones | Todos; `docs/research/` es de quien investiga |
+| `changes/` | Una nota de cambio por rama | Cada quien la suya |
+| `README.md` | La cara del proyecto para el jurado | Plataforma, con todos |
+
+Cada carpeta de código tiene un `README.md` con lo que va ahí.
+
+## 4. Roles
+
+| Rol | Persona | Responde por |
+|---|---|---|
+| **Tablero** | @danielife05 | Todas las pantallas, contra las fixtures y luego contra la API real |
+| **Conexiones** | @braulioc8 | Conectar AWS, Supabase y Firebase; descubrir servicios; métricas, costos y registros normalizados |
+| **Alertas** | @sebastiax-dev (propuesto) | Reglas, evaluador cada minuto, correos, simulador de incidentes, registros con datos sensibles ocultos |
+| **Plataforma e IA** | @alexanderkholodov1 | Infraestructura, API, login, despliegue, asistente, README y video; integra los PR en la rama del hito |
+
+Un rol dice quién responde por una parte y a quién avisar si tocas sus carpetas. No limita lo que cada uno toma, y
+cambiar o compartir un rol es un cambio de una línea en esta tabla (`CONTRIBUTING.md` §3 y §7).
+
+## 5. Trabajo inicial
+
+Esta lista se convierte en issues, con sus etiquetas, cuando los fundamentos se fusionan en `main`. Desde ese
+momento **los issues mandan** y esta tabla no se actualiza más.
+
+Prioridad 1: la demo lo necesita; 2: la hace ganar; 3: solo si sobra margen. "Depende de" dice qué debe existir
+antes; todo lo demás arranca en paralelo contra las fixtures.
+
+### Investigaciones
+| # | Pregunta | Área | Proveedor | Prioridad |
+|---|---|---|---|---|
+| R1 | ¿Cuáles son los criterios de evaluación del jurado y qué es el "toolkit de integración" del reto? (Discord del evento; resultado en `docs/knowledge/competencia.md`) | demo | aws | 1 |
+| R2 | ¿Qué métricas importan en cada servicio principal de AWS, con qué nombre claro, unidad y umbral? (base del catálogo) | conexiones | aws | 1 |
+| R3 | ¿Qué permisos mínimos necesita el rol de solo lectura para métricas, alarmas, registros y costos? | conexiones | aws | 1 |
+| R4 | ¿Cómo usaría el asistente el AWS MCP Server o el Agent Toolkit for AWS, y vale la pena frente a Bedrock con nuestras propias herramientas? | ia | aws | 1 |
+| R5 | ¿Cuánto cuesta nuestra propia infraestructura y qué cubre la capa gratuita? ¿Qué presupuesto y alarma de gasto ponemos? | plataforma | aws | 2 |
+| R6 | ¿Qué métricas, registros y costos obtenemos de Supabase con OAuth y la Management API? | conexiones | supabase | 2 |
+| R7 | ¿Qué métricas y errores de Firebase obtenemos por Cloud Monitoring y Cloud Logging con OAuth de Google? | conexiones | firebase | 2 |
+| R8 | ¿Qué ofrecen Datadog, Grafana y los dashboards de CloudWatch, y cuál es nuestro diferencial para el video? | demo | — | 2 |
+
+### Tareas
+| # | Tarea | Área | Proveedor | Prioridad | Depende de |
+|---|---|---|---|---|---|
+| T1 | Pila SAM base desplegada: API Gateway, Lambda `api` que sirve las fixtures, DynamoDB, SNS | plataforma | aws | 1 | — |
+| T2 | Esqueleto del tablero: layout, navegación, cliente de API, sello de `provenance`, versión en el pie | tablero | — | 1 | — |
+| T3 | Conectar AWS: plantilla del rol, enlace quick-create, registro de la conexión, STS AssumeRole | conexiones | aws | 1 | T1, R3 |
+| T4 | Descubrir servicios y consultar métricas de AWS, con el catálogo curado | conexiones | aws | 1 | T3, R2 |
+| T5 | Costos de AWS por servicio, con caché | conexiones | aws | 1 | T3 |
+| T6 | Tablero: grilla de servicios y detalle con gráficas | tablero | — | 1 | T2 |
+| T7 | Tablero: costos, alertas, formulario de reglas y pantalla "Conectar cuenta" | tablero | — | 1 | T2 |
+| T8 | Evaluador de alertas, correo por SNS y eventos de alerta | alertas | aws | 1 | T1 |
+| T9 | Simulador de incidentes (Lambda `chaos` y `/simulate`) | alertas | aws | 1 | T1 |
+| T10 | Rutas reales de la API que usan los conectores | plataforma | aws | 1 | T4, T5 |
+| T11 | Tablero en Amplify Hosting con URL pública | plataforma | aws | 1 | T2 |
+| T12 | README para el jurado, guion de la demo y video | demo | aws | 1 | T10, T11 |
+| T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 |
+| T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 |
+| T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 |
+| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 |
+| T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 |
+| T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 |
+| T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 |
+| T20 | Más proveedores: Vercel, GitHub Actions, Cloudflare | conexiones | — | 3 | T10 |
+
+Antes del cierre dejamos un margen sin funciones nuevas: solo arreglos, ensayo de la demo, grabación del video y la
+revisión contra `docs/knowledge/competencia.md`.
+
+## 6. La demo y el video (5 minutos como máximo; pasarse descalifica)
+
+1. El problema en 20 segundos: la consola de AWS, diez pestañas, una factura sorpresa.
+2. Conecto mi cuenta de AWS en un clic; aparecen solos los servicios que uso, con salud y costo.
+3. Abro un servicio: métricas con nombres claros; fijo una en mi tablero.
+4. Supabase y Firebase en el mismo tablero.
+5. Aprieto "simular incidente": los errores suben en vivo, salta la alerta y llega el correo.
+6. Le pregunto al asistente qué pasó.
+7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
+
+La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
+
+## 7. Lo que ya existía
+
+Las ramas `backendAWS` y `frontendAWS` tenían solo carpetas vacías y un `issues.txt`. Este plan divide el trabajo por
+piezas demostrables con un contrato común (decisión 0005). El PR #1 se cierra sin fusionar, con el acuerdo de
+Braulio, y esas ramas se conservan como historia.

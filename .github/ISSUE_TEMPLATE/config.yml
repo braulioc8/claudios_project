@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Cómo trabajamos
+    url: https://github.com/braulioc8/claudios_project/blob/main/CONTRIBUTING.md
+    about: El ciclo de un issue, las etiquetas y las ramas. Léelo antes de abrir o tomar uno.

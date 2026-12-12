@@ -1,0 +1,140 @@
+[
+  {
+    "id": "conn-aws-1:AWS/Lambda:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/Lambda",
+    "name": "Lambda",
+    "region": "us-east-2",
+    "resourceCount": 6,
+    "health": "alarm",
+    "monthToDateCostUsd": 0.42,
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/ApiGateway:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/ApiGateway",
+    "name": "API Gateway",
+    "region": "us-east-2",
+    "resourceCount": 1,
+    "health": "ok",
+    "monthToDateCostUsd": 0.11,
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/DynamoDB:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/DynamoDB",
+    "name": "DynamoDB",
+    "region": "us-east-2",
+    "resourceCount": 2,
+    "health": "ok",
+    "monthToDateCostUsd": 0.05,
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/S3:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/S3",
+    "name": "S3",
+    "region": "us-east-2",
+    "resourceCount": 3,
+    "health": "ok",
+    "monthToDateCostUsd": 0.02,
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/Bedrock:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/Bedrock",
+    "name": "Bedrock",
+    "region": "us-east-2",
+    "resourceCount": 1,
+    "health": "warning",
+    "monthToDateCostUsd": 1.87,
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/Events:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/Events",
+    "name": "EventBridge",
+    "region": "us-east-2",
+    "resourceCount": 2,
+    "health": "ok",
+    "monthToDateCostUsd": 0.0,
+    "curated": false,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-sb-1:supabase/database",
+    "connectionId": "conn-sb-1",
+    "provider": "supabase",
+    "key": "supabase/database",
+    "name": "Base de datos (Postgres)",
+    "resourceCount": 1,
+    "health": "ok",
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-sb-1:supabase/api",
+    "connectionId": "conn-sb-1",
+    "provider": "supabase",
+    "key": "supabase/api",
+    "name": "API REST",
+    "resourceCount": 1,
+    "health": "warning",
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-fb-1:firebase/firestore",
+    "connectionId": "conn-fb-1",
+    "provider": "firebase",
+    "key": "firebase/firestore",
+    "name": "Firestore",
+    "resourceCount": 1,
+    "health": "unknown",
+    "curated": true,
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]

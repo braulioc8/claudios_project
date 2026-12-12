@@ -1,0 +1,74 @@
+[
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/Bedrock",
+    "amountUsd": 1.87,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/Lambda",
+    "amountUsd": 0.42,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/ApiGateway",
+    "amountUsd": 0.11,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/DynamoDB",
+    "amountUsd": 0.05,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/S3",
+    "amountUsd": 0.02,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "demo",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-sb-1",
+    "provider": "supabase",
+    "service": "supabase/plan",
+    "amountUsd": 0.0,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "estimated",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]

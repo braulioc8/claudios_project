@@ -1,0 +1,31 @@
+{
+  "widgets": [
+    {
+      "id": "w1",
+      "title": "Errores de Lambda",
+      "kind": "metric",
+      "refs": [
+        {
+          "connectionId": "conn-aws-1",
+          "service": "AWS/Lambda",
+          "metric": "Errors",
+          "dimensions": {
+            "FunctionName": "claudios-chaos"
+          },
+          "stat": "Sum",
+          "region": "us-east-2"
+        }
+      ]
+    },
+    {
+      "id": "w2",
+      "title": "Gasto del mes",
+      "kind": "cost"
+    },
+    {
+      "id": "w3",
+      "title": "Alertas activas",
+      "kind": "alerts"
+    }
+  ]
+}
