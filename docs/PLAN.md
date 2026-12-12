@@ -98,47 +98,48 @@ cambiar o compartir un rol es un cambio de una línea en esta tabla (`CONTRIBUTI
 
 ## 5. Trabajo inicial
 
-Esta lista se convierte en issues, con sus etiquetas, cuando los fundamentos se fusionan en `main`. Desde ese
-momento **los issues mandan** y esta tabla no se actualiza más.
+El trabajo vive en los issues del hito de GitHub **v0.1.0: entrega del hackathon**: **los issues mandan** y estas
+tablas no se actualizan. Los issues son generales, uno por dirección de trabajo; estas tablas sirven de desglose
+sugerido al dividirlos (`Parte de #N`). La columna "Issue" dice a cuál pertenece cada pieza.
 
 Prioridad 1: la demo lo necesita; 2: la hace ganar; 3: solo si sobra margen. "Depende de" dice qué debe existir
 antes; todo lo demás arranca en paralelo contra las fixtures.
 
 ### Investigaciones
-| # | Pregunta | Área | Proveedor | Prioridad |
-|---|---|---|---|---|
-| R1 | ¿Cuáles son los criterios de evaluación del jurado y qué es el "toolkit de integración" del reto? (Discord del evento; resultado en `docs/knowledge/competencia.md`) | demo | aws | 1 |
-| R2 | ¿Qué métricas importan en cada servicio principal de AWS, con qué nombre claro, unidad y umbral? (base del catálogo) | conexiones | aws | 1 |
-| R3 | ¿Qué permisos mínimos necesita el rol de solo lectura para métricas, alarmas, registros y costos? | conexiones | aws | 1 |
-| R4 | ¿Cómo usaría el asistente el AWS MCP Server o el Agent Toolkit for AWS, y vale la pena frente a Bedrock con nuestras propias herramientas? | ia | aws | 1 |
-| R5 | ¿Cuánto cuesta nuestra propia infraestructura y qué cubre la capa gratuita? ¿Qué presupuesto y alarma de gasto ponemos? | plataforma | aws | 2 |
-| R6 | ¿Qué métricas, registros y costos obtenemos de Supabase con OAuth y la Management API? | conexiones | supabase | 2 |
-| R7 | ¿Qué métricas y errores de Firebase obtenemos por Cloud Monitoring y Cloud Logging con OAuth de Google? | conexiones | firebase | 2 |
-| R8 | ¿Qué ofrecen Datadog, Grafana y los dashboards de CloudWatch, y cuál es nuestro diferencial para el video? | demo | — | 2 |
+| # | Pregunta | Área | Proveedor | Prioridad | Issue |
+|---|---|---|---|---|---|
+| R1 | ¿Cuáles son los criterios de evaluación del jurado y qué es el "toolkit de integración" del reto? (Discord del evento; resultado en `docs/knowledge/competencia.md`) | demo | aws | 1 | #4 |
+| R2 | ¿Qué métricas importan en cada servicio principal de AWS, con qué nombre claro, unidad y umbral? (base del catálogo) | conexiones | aws | 1 | #5 |
+| R3 | ¿Qué permisos mínimos necesita el rol de solo lectura para métricas, alarmas, registros y costos? | conexiones | aws | 1 | #6 |
+| R4 | ¿Cómo usaría el asistente el AWS MCP Server o el Agent Toolkit for AWS, y vale la pena frente a Bedrock con nuestras propias herramientas? | ia | aws | 1 | #7 |
+| R5 | ¿Cuánto cuesta nuestra propia infraestructura y qué cubre la capa gratuita? ¿Qué presupuesto y alarma de gasto ponemos? | plataforma | aws | 2 | #8 |
+| R6 | ¿Qué métricas, registros y costos obtenemos de Supabase con OAuth y la Management API? | conexiones | supabase | 2 | #14 |
+| R7 | ¿Qué métricas y errores de Firebase obtenemos por Cloud Monitoring y Cloud Logging con OAuth de Google? | conexiones | firebase | 2 | #14 |
+| R8 | ¿Qué ofrecen Datadog, Grafana y los dashboards de CloudWatch, y cuál es nuestro diferencial para el video? | demo | — | 2 | #9 |
 
 ### Tareas
-| # | Tarea | Área | Proveedor | Prioridad | Depende de |
-|---|---|---|---|---|---|
-| T1 | Pila SAM base desplegada: API Gateway, Lambda `api` que sirve las fixtures, DynamoDB, SNS | plataforma | aws | 1 | — |
-| T2 | Esqueleto del tablero: layout, navegación, cliente de API, sello de `provenance`, versión en el pie | tablero | — | 1 | — |
-| T3 | Conectar AWS: plantilla del rol, enlace quick-create, registro de la conexión, STS AssumeRole | conexiones | aws | 1 | T1, R3 |
-| T4 | Descubrir servicios y consultar métricas de AWS, con el catálogo curado | conexiones | aws | 1 | T3, R2 |
-| T5 | Costos de AWS por servicio, con caché | conexiones | aws | 1 | T3 |
-| T6 | Tablero: grilla de servicios y detalle con gráficas | tablero | — | 1 | T2 |
-| T7 | Tablero: costos, alertas, formulario de reglas y pantalla "Conectar cuenta" | tablero | — | 1 | T2 |
-| T8 | Evaluador de alertas, correo por SNS y eventos de alerta | alertas | aws | 1 | T1 |
-| T9 | Simulador de incidentes (Lambda `chaos` y `/simulate`) | alertas | aws | 1 | T1 |
-| T10 | Rutas reales de la API que usan los conectores | plataforma | aws | 1 | T4, T5 |
-| T11 | Tablero en Amplify Hosting con URL pública | plataforma | aws | 1 | T2 |
-| T12 | README para el jurado, guion de la demo y video | demo | aws | 1 | T10, T11 |
-| T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 |
-| T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 |
-| T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 |
-| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 |
-| T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 |
-| T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 |
-| T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 |
-| T20 | Más proveedores: Vercel, GitHub Actions, Cloudflare | conexiones | — | 3 | T10 |
+| # | Tarea | Área | Proveedor | Prioridad | Depende de | Issue |
+|---|---|---|---|---|---|---|
+| T1 | Pila SAM base desplegada: API Gateway, Lambda `api` que sirve las fixtures, DynamoDB, SNS | plataforma | aws | 1 | — | #10 |
+| T2 | Esqueleto del tablero: layout, navegación, cliente de API, sello de `provenance`, versión en el pie | tablero | — | 1 | — | #11 |
+| T3 | Conectar AWS: plantilla del rol, enlace quick-create, registro de la conexión, STS AssumeRole | conexiones | aws | 1 | T1, R3 | #12 |
+| T4 | Descubrir servicios y consultar métricas de AWS, con el catálogo curado | conexiones | aws | 1 | T3, R2 | #12 |
+| T5 | Costos de AWS por servicio, con caché | conexiones | aws | 1 | T3 | #12 |
+| T6 | Tablero: grilla de servicios y detalle con gráficas | tablero | — | 1 | T2 | #11 |
+| T7 | Tablero: costos, alertas, formulario de reglas y pantalla "Conectar cuenta" | tablero | — | 1 | T2 | #11 |
+| T8 | Evaluador de alertas, correo por SNS y eventos de alerta | alertas | aws | 1 | T1 | #13 |
+| T9 | Simulador de incidentes (Lambda `chaos` y `/simulate`) | alertas | aws | 1 | T1 | #13 |
+| T10 | Rutas reales de la API que usan los conectores | plataforma | aws | 1 | T4, T5 | #10 |
+| T11 | Tablero en Amplify Hosting con URL pública | plataforma | aws | 1 | T2 | #10 |
+| T12 | README para el jurado, guion de la demo y video | demo | aws | 1 | T10, T11 | #16 |
+| T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 | #14 |
+| T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 | #15 |
+| T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 | #13 |
+| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 | #10 |
+| T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 | #14 |
+| T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 | #11 |
+| T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 | #14 |
+| T20 | Más proveedores: Vercel, GitHub Actions, Cloudflare | conexiones | — | 3 | T10 | — |
 
 Antes del cierre dejamos un margen sin funciones nuevas: solo arreglos, ensayo de la demo, grabación del video y la
 revisión contra `docs/knowledge/competencia.md`.
