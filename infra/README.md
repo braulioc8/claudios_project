@@ -14,3 +14,9 @@ sam build && sam deploy --stack-name claudios-<tu-nombre> --profile <tu-perfil> 
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
 Los permisos de cada Lambda son los mínimos que necesita. Borra tu pila cuando ya no la uses
 (`sam delete --stack-name claudios-<tu-nombre>`) para no generar costos.
+
+La plantilla `connect-role.yaml` acepta el ARN del rol concreto de la aplicación y un `ExternalId`
+único. Incluye permisos de consulta y excluye `logs:StopQuery`: aunque AWS lo clasifica como lectura,
+podría detener una consulta en curso de la cuenta conectada. Esta diferencia respecto a la propuesta
+#28 requiere revisión con el responsable de Conexiones. La plantilla y la política de sesión no se
+han validado aún mediante despliegue real.

@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Read-only role for Claudios account connections.
+Parameters:
+  ClaudiosPrincipalArn:
+    Type: String
+    Description: Trusted IAM principal ARN of the Claudios application.
+    AllowedPattern: '^arn:(aws):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$'
+    ConstraintDescription: Must be the specific IAM role ARN of the Claudios application.
+  ExternalId:
+    Type: String
+    MinLength: 32
+    MaxLength: 1224
+    AllowedPattern: '^[A-Za-z0-9+=,.@:/_-]+$'
+    Description: Unique external ID issued by Claudios for this connection.
+Resources:
+  ReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref ClaudiosPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: ClaudiosReadOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudwatch:ListMetrics
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:DescribeAlarmsForMetric
+                  - logs:DescribeLogGroups
+                  - logs:FilterLogEvents
+                  - logs:StartQuery
+                  - logs:GetQueryResults
+                  - ce:GetCostAndUsage
+                  - ce:GetCostForecast
+                  - iam:ListAccountAliases
+                Resource: '*'
+Outputs:
+  RoleArn:
+    Description: ARN of the read-only role to register in Claudios.
+    Value: !GetAtt ReadOnlyRole.Arn
