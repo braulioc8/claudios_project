@@ -159,5 +159,5 @@ La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparec
 ## 7. Lo que ya existía
 
 Las ramas `backendAWS` y `frontendAWS` tenían solo carpetas vacías y un `issues.txt`. Este plan divide el trabajo por
-piezas demostrables con un contrato común (decisión 0005). El PR #1 se cierra sin fusionar, con el acuerdo de
-Braulio, y esas ramas se conservan como historia.
+piezas demostrables con un contrato común (decisión 0005). El PR #1 llegó a fusionarse en `main` y se retira con el
+PR #18. Ambas ramas se borran cuando alguien las revise y rescate lo útil (issue #19).
