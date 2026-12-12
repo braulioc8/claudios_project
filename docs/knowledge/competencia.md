@@ -67,9 +67,11 @@ los incluye, y **no aparecen en la página oficial del evento ni en otra fuente 
 Lo más probable es que estén en el Discord oficial o en el video de arranque del evento; sin verificar. La decisión del
 jurado (designado por AWS y Código Facilito) es final.
 - **No usar** el "35 % AWS" que circuló en el chat del equipo: viene de una respuesta de IA pegada, sin fuente.
-- Pista débil, de otra edición: el hackathon anterior de Código Facilito con Kiro evaluó impacto tecnológico, innovación,
-  software funcional y entregables, con un bono por usar AWS o Kiro, sin porcentajes (leído solo en un resumen del
-  buscador). No es un dato de esta edición.
+- Pista de otra edición (el primer hackathon de Código Facilito con Kiro y AWS, agosto de 2026): evaluó primero un jurado
+  de Código Facilito y luego jueces finalistas de AWS, con cuatro criterios (impacto tecnológico, innovación, software
+  funcional y entregables) y un bono por usar servicios de AWS o Kiro, sin porcentajes. Dos de los tres ganadores se
+  construyeron sobre Amazon Bedrock con Claude. Fuente: https://codigofacilito.com/articulos/hackathon-kiro-aws-2026.
+  No es un dato de esta edición.
 - Cuando alguien consiga los criterios reales, se escriben aquí con su fuente y fecha.
 - Detalle y fuentes: `docs/research/criterios-jurado-y-toolkit.md`.
 
