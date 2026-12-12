@@ -1,9 +1,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { color-scheme: dark; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/22px var(--font); -webkit-font-smoothing: antialiased; }
-h1, h2, p, ul { margin: 0; }
+h1, h2, h3, p, ul { margin: 0; }
 h1 { font-size: 28px; line-height: 36px; font-weight: 600; }
-h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+h2, h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
 a { color: var(--accent); text-underline-offset: 3px; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; line-height: 18px; }
@@ -74,6 +74,7 @@ main { padding: 32px; display: flex; flex-direction: column; gap: 24px; flex: 1;
 .logs { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; font-size: 12px; line-height: 20px; overflow-x: auto; }
 .logs p { white-space: nowrap; }
 .lvl-error { color: var(--danger); } .lvl-warn { color: var(--warn); } .lvl-info { color: var(--muted); }
+.metrics .card .btn { align-self: flex-start; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
 .chart { margin: 0; }
 .chart svg { width: 100%; height: auto; display: block; }

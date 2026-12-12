@@ -1,11 +1,16 @@
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import type { Dashboard, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { clock, firingRuleIds, monthRange, relativeTime, usd, worstOrigin } from '../lib/format'
+import { pinnedRefs, refKey } from '../lib/pins'
+import { usePins } from '../lib/usePins'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
 import { Chip, HealthChip, Prov, ProvenanceBadge } from '../ui/Badges'
 import { Icon, providerIcon, providerName } from '../ui/Icon'
+import { LineChart } from '../ui/LineChart'
+import { PinButton } from '../ui/PinButton'
 
 export function Panel() {
   const state = useData(async () => {
@@ -13,7 +18,14 @@ export function Panel() {
     const [services, costs, events, rules, logs, connections] = await Promise.all([
       api.services(), api.costs(from, to), api.alerts(), api.alertRules(), api.logs(6), api.connections(),
     ])
-    return { services, costs, events, rules, logs, connections }
+    // The pinned metrics are an extra: if they cannot be loaded, the rest of the panel still works.
+    const dashboard = await api.dashboard().catch(() => undefined)
+    const refs = dashboard ? pinnedRefs(dashboard).slice(0, 20) : []   // the contract allows up to 20 refs per query
+    const now = new Date()
+    const pinnedSeries = refs.length
+      ? await api.queryMetrics({ refs, from: new Date(now.getTime() - 3 * 3600 * 1000).toISOString(), to: now.toISOString(), periodSeconds: 300 }).catch((): Series[] => [])
+      : []
+    return { services, costs, events, rules, logs, connections, dashboard, pinnedSeries }
   })
 
   return (
@@ -38,7 +50,7 @@ export function Panel() {
         <span className="legend-item"><ProvenanceBadge origin="demo" /> datos de ejemplo</span>
       </div>
       <Async state={state}>
-        {({ services, costs, events, rules, logs, connections }) => {
+        {({ services, costs, events, rules, logs, connections, dashboard, pinnedSeries }) => {
           const total = costs.reduce((s, c) => s + c.amountUsd, 0)
           const firing = firingRuleIds(events)
           const alarms = services.filter((s) => s.health === 'alarm').length
@@ -69,6 +81,8 @@ export function Panel() {
                   <p className="muted small">{failing > 0 ? `${failing} con error · ` : ''}<Link to="/conectar">gestionar cuentas</Link></p>
                 </div>
               </section>
+
+              {dashboard && <Fijadas dashboard={dashboard} series={pinnedSeries} />}
 
               <section aria-labelledby="h-servicios">
                 <h2 id="h-servicios">Tus servicios</h2>
@@ -118,5 +132,41 @@ export function Panel() {
         }}
       </Async>
     </>
+  )
+}
+
+/** The metrics the person pinned from a service's page. Cost, alerts and logs already have their own place on the panel. */
+function Fijadas({ dashboard, series }: { dashboard: Dashboard; series: Series[] }) {
+  const pins = usePins(dashboard)
+  const widgets = (pins.dashboard?.widgets ?? []).filter((w) => w.kind === 'metric' && w.refs?.length)
+  const demo = api.mode === 'demo'
+  return (
+    <section aria-labelledby="h-fijadas">
+      <div className="kpi-head">
+        <h2 id="h-fijadas">Fijadas en tu tablero</h2>
+        {demo && <ProvenanceBadge origin="demo" />}
+      </div>
+      {demo && <p className="muted small">Modo demostración: lo que fijes o quites se guarda solo mientras tengas la página abierta.</p>}
+      {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
+      {widgets.length === 0 ? (
+        <Empty>Aún no fijas ninguna métrica. Abre un servicio y pulsa «Fijar en mi tablero» en la que quieras ver aquí.</Empty>
+      ) : (
+        <div className="metrics">
+          {widgets.map((w) => {
+            const ref = w.refs![0]
+            const s = series.find((x) => refKey(x.ref) === refKey(ref))
+            const last = s?.points[s.points.length - 1]
+            return (
+              <section className="card" key={w.id} aria-label={w.title}>
+                <div className="kpi-head"><h3>{w.title}</h3>{s && <Prov p={s.provenance} />}</div>
+                {last && s && <p className="kpi-value">{last.v} <span className="muted small">{s.unit}</span></p>}
+                {s ? <LineChart series={s} /> : <Empty>Sin datos para esta métrica.</Empty>}
+                <PinButton pinned busy={pins.busy} onClick={() => pins.toggle({ ref, title: w.title })} />
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }

@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Dashboard, MetricRef } from '../api/types'
+import { isPinned, pinMetric, pinnedRefs, refKey, togglePin, unpinMetric } from './pins'
+
+const ref = (metric: string, dimensions: Record<string, string> = { FunctionName: 'f' }): MetricRef => ({
+  connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric, dimensions, stat: 'Sum', region: 'us-east-2',
+})
+const empty: Dashboard = { widgets: [] }
+
+describe('refKey', () => {
+  it('ignores the order of the dimensions', () => {
+    expect(refKey(ref('Errors', { A: '1', B: '2' }))).toBe(refKey(ref('Errors', { B: '2', A: '1' })))
+  })
+  it('tells apart metrics that differ in anything that identifies them', () => {
+    expect(refKey(ref('Errors'))).not.toBe(refKey(ref('Invocations')))
+    expect(refKey(ref('Errors', { FunctionName: 'a' }))).not.toBe(refKey(ref('Errors', { FunctionName: 'b' })))
+    expect(refKey({ ...ref('Errors'), stat: 'Average' })).not.toBe(refKey(ref('Errors')))
+  })
+})
+
+describe('pinMetric / unpinMetric', () => {
+  it('pins a metric as a widget with its title and ref, without changing the original', () => {
+    const next = pinMetric(empty, { ref: ref('Errors'), title: 'Lambda · Errores' })
+    expect(next.widgets).toHaveLength(1)
+    expect(next.widgets[0]).toMatchObject({ kind: 'metric', title: 'Lambda · Errores', refs: [ref('Errors')] })
+    expect(empty.widgets).toHaveLength(0)
+    expect(isPinned(next, ref('Errors'))).toBe(true)
+    expect(isPinned(next, ref('Invocations'))).toBe(false)
+  })
+  it('pinning the same metric twice does nothing', () => {
+    const once = pinMetric(empty, { ref: ref('Errors'), title: 'a' })
+    expect(pinMetric(once, { ref: ref('Errors', { FunctionName: 'f' }), title: 'b' })).toBe(once)
+  })
+  it('unpins only that metric and leaves cost and alert widgets alone', () => {
+    const d: Dashboard = {
+      widgets: [
+        { id: 'w2', title: 'Gasto del mes', kind: 'cost' },
+        { id: 'w1', title: 'Errores', kind: 'metric', refs: [ref('Errors')] },
+        { id: 'w4', title: 'Otra', kind: 'metric', refs: [ref('Invocations')] },
+      ],
+    }
+    const next = unpinMetric(d, ref('Errors'))
+    expect(next.widgets.map((w) => w.id)).toEqual(['w2', 'w4'])
+    expect(d.widgets).toHaveLength(3)
+  })
+  it('a widget that grouped several metrics keeps the others', () => {
+    const d: Dashboard = { widgets: [{ id: 'g', title: 'Grupo', kind: 'metric', refs: [ref('Errors'), ref('Invocations')] }] }
+    const next = unpinMetric(d, ref('Errors'))
+    expect(pinnedRefs(next)).toEqual([ref('Invocations')])
+  })
+  it('unpinning something that is not pinned changes nothing', () => {
+    const d = pinMetric(empty, { ref: ref('Errors'), title: 'a' })
+    expect(unpinMetric(d, ref('Duration')).widgets).toEqual(d.widgets)
+  })
+})
+
+describe('pinnedRefs', () => {
+  it('lists only the metric widgets', () => {
+    const d: Dashboard = { widgets: [{ id: 'c', title: 'Gasto', kind: 'cost' }, { id: 'm', title: 'E', kind: 'metric', refs: [ref('Errors')] }] }
+    expect(pinnedRefs(d)).toEqual([ref('Errors')])
+  })
+})
+
+describe('togglePin', () => {
+  const cost: Dashboard['widgets'][number] = { id: 'w2', title: 'Gasto del mes', kind: 'cost' }
+  it('saves the whole list: the existing widgets plus the new one', async () => {
+    const save = vi.fn(async (d: Dashboard) => d)
+    const result = await togglePin(save, { widgets: [cost] }, { ref: ref('Errors'), title: 'Lambda · Errores' })
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.calls[0][0].widgets.map((w) => w.id)).toEqual(['w2', `pin:${refKey(ref('Errors'))}`])
+    expect(isPinned(result, ref('Errors'))).toBe(true)
+  })
+  it('unpins when the metric is already pinned', async () => {
+    const pinned = pinMetric({ widgets: [cost] }, { ref: ref('Errors'), title: 'x' })
+    const save = vi.fn(async (d: Dashboard) => d)
+    const result = await togglePin(save, pinned, { ref: ref('Errors'), title: 'x' })
+    expect(result.widgets).toEqual([cost])
+  })
+  it('when the save fails it rejects and leaves the dashboard as it was (the view keeps showing it unpinned)', async () => {
+    const before: Dashboard = { widgets: [cost] }
+    const save = vi.fn().mockRejectedValue(new Error('La API respondió 500.'))
+    await expect(togglePin(save, before, { ref: ref('Errors'), title: 'x' })).rejects.toThrow('500')
+    expect(before).toEqual({ widgets: [cost] })
+    expect(isPinned(before, ref('Errors'))).toBe(false)
+  })
+})

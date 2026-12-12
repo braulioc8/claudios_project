@@ -1,4 +1,5 @@
-import type { AlertEvent, AlertRule, Connection, CostItem, LogEntry, MetricDescriptor, Series, Service } from './types'
+import type { AlertEvent, AlertRule, Connection, CostItem, Dashboard, LogEntry, MetricDescriptor, Series, Service } from './types'
+import dashboard from '@contract/fixtures/dashboard.json'
 import services from '@contract/fixtures/services.json'
 import connections from '@contract/fixtures/connections.json'
 import costs from '@contract/fixtures/costs.json'
@@ -19,4 +20,5 @@ export const fixtures = {
   alertRules: alertRules as unknown as AlertRule[],
   serviceMetrics: serviceMetrics as unknown as MetricDescriptor[],
   metricsQuery: metricsQuery as unknown as Series[],
+  dashboard: dashboard as unknown as Dashboard,
 }

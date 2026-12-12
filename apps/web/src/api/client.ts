@@ -1,6 +1,6 @@
 import { fixtures } from './fixtures'
 import type {
-  AlertEvent, AlertRule, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry, MetricDescriptor,
+  AlertEvent, AlertRule, Connection, ConnectStart, CopilotAnswer, CostItem, Dashboard, LogEntry, MetricDescriptor,
   MetricQuery, Provider, Series, Service,
 } from './types'
 
@@ -26,6 +26,10 @@ export interface Api {
   createAlertRule(rule: AlertRule): Promise<AlertRule>
   startConnection(provider: Provider): Promise<ConnectStart>
   copilot(question: string): Promise<CopilotAnswer>
+  /** The widgets this workspace pinned to its dashboard. */
+  dashboard(): Promise<Dashboard>
+  /** Replaces the pinned widgets with the given list (the contract has no per-widget route). */
+  saveDashboard(dashboard: Dashboard): Promise<Dashboard>
 }
 
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
@@ -33,6 +37,7 @@ const sameRef = (a: { connectionId: string; service: string; metric: string }, b
 
 function demoApi(): Api {
   const wait = <T,>(value: T) => Promise.resolve(structuredClone(value))
+  let dashboard = structuredClone(fixtures.dashboard)   // lives only as long as this page: nothing is saved anywhere
   return {
     mode: 'demo',
     connections: () => wait(fixtures.connections),
@@ -44,6 +49,11 @@ function demoApi(): Api {
     alertRules: () => wait(fixtures.alertRules),
     alerts: () => wait(fixtures.alerts),
     createAlertRule: (rule) => wait({ ...rule, id: `rule-demo-${Date.now()}` }),
+    dashboard: () => wait(dashboard),
+    saveDashboard: (d) => {
+      dashboard = structuredClone(d)
+      return wait(dashboard)
+    },
     startConnection: () => wait<ConnectStart>({ kind: 'oauth', url: 'https://example.invalid/demo' }),
     copilot: () =>
       wait<CopilotAnswer>({
@@ -89,6 +99,8 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
     createAlertRule: (rule) => call('/alert-rules', post(rule)),
     startConnection: (p) => call(`/connections/${p}/start`, { method: 'POST' }),
     copilot: (question) => call('/copilot', post({ question })),
+    dashboard: () => call('/dashboard'),
+    saveDashboard: (d) => call('/dashboard', { method: 'PUT', body: JSON.stringify(d) }),
   }
 }
 
