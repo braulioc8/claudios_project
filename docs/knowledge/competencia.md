@@ -19,8 +19,20 @@ pide. Ante una duda de interpretación, manda el reglamento original y el Discor
 > 💡Tip: Piensa en algo que tú o alguien cercano usaría todos los días. Una herramienta pequeña que resuelve bien un
 > problema vale más que una grande que intenta hacerlo todo
 
-El "nuevo toolkit de integración" no está definido en el reglamento. Lo más probable es el Agent Toolkit for AWS y
-su AWS MCP Server (ver `proveedores.md`); falta confirmarlo con los organizadores.
+El "nuevo toolkit de integración" no está definido en el reglamento. Casi seguro es el Agent Toolkit for AWS con su
+AWS MCP Server (ver `proveedores.md` y `docs/research/criterios-jurado-y-toolkit.md`): una clase del bootcamp del
+evento, publicada en un repositorio de terceros, lo presenta con ese mismo nombre. Ninguna fuente oficial de Código
+Facilito lo confirma. Es **una de tres opciones** del reto (aplicación web, extensión o agente con el toolkit), no un
+requisito: una aplicación web cumple.
+
+## Retos y premios (página oficial, leída el 12-12-2026)
+Fuente: https://codigofacilito.com/aws/hackathon
+- Cinco retos: Copilotos inteligentes, Inteligencia de datos, Impacto social, Videojuegos y Productividad laboral. La
+  página resume el nuestro como una herramienta que resuelve un problema real del trabajo en tech, e invita a
+  construir "con la ayuda de Kiro".
+- Un solo conjunto de premios, no uno por reto: 1.er, 2.º y 3.er lugar y un **"Favorito de la audiencia"**, "elegido por
+  la comunidad". Parece que todos los retos compiten juntos (la página no lo dice expresamente). Cómo se vota no está
+  publicado.
 
 ## Fechas (hora UTC-6)
 | Momento | Fecha |
@@ -50,8 +62,16 @@ Se puede usar cualquier lenguaje de programación.
   - Puede mostrar fragmentos de código sin información sensible.
 
 ## Evaluación (§8)
-Los criterios y sus porcentajes se publican antes del comienzo del hackathon; no están en el reglamento. Cuando el
-equipo los tenga, se agregan aquí con su fuente. La decisión del jurado (designado por AWS y Código Facilito) es final.
+El reglamento dice que los criterios y sus porcentajes se darían a conocer antes del comienzo del hackathon, pero no
+los incluye, y **no aparecen en la página oficial del evento ni en otra fuente pública que pudimos leer** (12-12-2026).
+Lo más probable es que estén en el Discord oficial o en el video de arranque del evento; sin verificar. La decisión del
+jurado (designado por AWS y Código Facilito) es final.
+- **No usar** el "35 % AWS" que circuló en el chat del equipo: viene de una respuesta de IA pegada, sin fuente.
+- Pista débil, de otra edición: el hackathon anterior de Código Facilito con Kiro evaluó impacto tecnológico, innovación,
+  software funcional y entregables, con un bono por usar AWS o Kiro, sin porcentajes (leído solo en un resumen del
+  buscador). No es un dato de esta edición.
+- Cuando alguien consiga los criterios reales, se escriben aquí con su fuente y fecha.
+- Detalle y fuentes: `docs/research/criterios-jurado-y-toolkit.md`.
 
 ## Otros puntos que nos afectan
 - Equipos de 1 a 4 personas (§2). Los premios son individuales e iguales para cada integrante (§10).
