@@ -1,0 +1,370 @@
+{
+  "services": {
+    "AWS/Lambda": {
+      "name": "Lambda",
+      "metrics": [
+        {
+          "metric": "Errors",
+          "stat": "Sum",
+          "label": "Errores",
+          "unit": "Count",
+          "description": "Invocaciones que terminaron con error.",
+          "suggestedAlert": { "op": "gt", "value": 5, "windowMinutes": 5 }
+        },
+        {
+          "metric": "Invocations",
+          "stat": "Sum",
+          "label": "Invocaciones",
+          "unit": "Count",
+          "description": "Total de ejecuciones iniciadas."
+        },
+        {
+          "metric": "Duration",
+          "stat": "p95",
+          "label": "Duración (p95)",
+          "unit": "Milliseconds",
+          "description": "Tiempo de ejecución que cubre al 95% de las invocaciones.",
+          "suggestedAlert": { "op": "gt", "value": 3000, "windowMinutes": 5 }
+        },
+        {
+          "metric": "Throttles",
+          "stat": "Sum",
+          "label": "Limitadas por cuota",
+          "unit": "Count",
+          "description": "Invocaciones rechazadas por límite de concurrencia."
+        }
+      ]
+    },
+    "AWS/ApiGateway": {
+      "name": "API Gateway",
+      "metrics": [
+        {
+          "metric": "5XXError",
+          "stat": "Sum",
+          "label": "Errores de servidor (5xx)",
+          "unit": "Count",
+          "description": "Respuestas con fallo interno o de integración.",
+          "suggestedAlert": { "op": "gt", "value": 5, "windowMinutes": 5 }
+        },
+        {
+          "metric": "4XXError",
+          "stat": "Sum",
+          "label": "Errores de cliente (4xx)",
+          "unit": "Count",
+          "description": "Peticiones inválidas o no autorizadas."
+        },
+        {
+          "metric": "Count",
+          "stat": "Sum",
+          "label": "Peticiones totales",
+          "unit": "Count",
+          "description": "Solicitudes recibidas por el API Gateway."
+        },
+        {
+          "metric": "Latency",
+          "stat": "p95",
+          "label": "Latencia total (p95)",
+          "unit": "Milliseconds",
+          "description": "Tiempo total entre petición y respuesta en el percentil 95.",
+          "suggestedAlert": { "op": "gt", "value": 2000, "windowMinutes": 5 }
+        }
+      ]
+    },
+    "AWS/DynamoDB": {
+      "name": "DynamoDB",
+      "metrics": [
+        {
+          "metric": "ThrottledRequests",
+          "stat": "Sum",
+          "label": "Peticiones limitadas",
+          "unit": "Count",
+          "description": "Operaciones rechazadas por falta de capacidad.",
+          "suggestedAlert": { "op": "gt", "value": 1, "windowMinutes": 5 }
+        },
+        {
+          "metric": "SystemErrors",
+          "stat": "Sum",
+          "label": "Errores de sistema",
+          "unit": "Count",
+          "description": "Errores HTTP 500 devueltos por DynamoDB.",
+          "suggestedAlert": { "op": "gt", "value": 0, "windowMinutes": 5 }
+        },
+        {
+          "metric": "SuccessfulRequestLatency",
+          "stat": "Average",
+          "label": "Latencia promedio",
+          "unit": "Milliseconds",
+          "description": "Tiempo promedio de respuestas exitosas."
+        },
+        {
+          "metric": "ConsumedReadCapacityUnits",
+          "stat": "Sum",
+          "label": "Capacidad de lectura consumida",
+          "unit": "Count",
+          "description": "Unidades de lectura consumidas por la tabla."
+        },
+        {
+          "metric": "ConsumedWriteCapacityUnits",
+          "stat": "Sum",
+          "label": "Capacidad de escritura consumida",
+          "unit": "Count",
+          "description": "Unidades de escritura consumidas por la tabla."
+        }
+      ]
+    },
+    "AWS/S3": {
+      "name": "S3",
+      "metrics": [
+        {
+          "metric": "5xxErrors",
+          "stat": "Sum",
+          "label": "Errores de servidor (5xx)",
+          "unit": "Count",
+          "description": "Errores internos al servir o guardar objetos.",
+          "suggestedAlert": { "op": "gt", "value": 1, "windowMinutes": 5 }
+        },
+        {
+          "metric": "4xxErrors",
+          "stat": "Sum",
+          "label": "Errores de acceso o ruta (4xx)",
+          "unit": "Count",
+          "description": "Objetos no encontrados o permisos denegados."
+        },
+        {
+          "metric": "AllRequests",
+          "stat": "Sum",
+          "label": "Peticiones al bucket",
+          "unit": "Count",
+          "description": "Total de solicitudes HTTP recibidas por el bucket."
+        },
+        {
+          "metric": "BucketSizeBytes",
+          "stat": "Average",
+          "label": "Almacenamiento usado",
+          "unit": "Bytes",
+          "description": "Tamaño total de objetos guardados en el bucket."
+        }
+      ]
+    },
+    "AWS/EC2": {
+      "name": "EC2",
+      "metrics": [
+        {
+          "metric": "CPUUtilization",
+          "stat": "Average",
+          "label": "Uso de CPU",
+          "unit": "Percent",
+          "description": "Porcentaje promedio de CPU utilizada por la instancia.",
+          "suggestedAlert": { "op": "gt", "value": 85, "windowMinutes": 5 }
+        },
+        {
+          "metric": "StatusCheckFailed",
+          "stat": "Maximum",
+          "label": "Fallo de verificación de estado",
+          "unit": "Count",
+          "description": "Indica si falló la instancia o el hardware subyacente.",
+          "suggestedAlert": { "op": "gt", "value": 0, "windowMinutes": 5 }
+        },
+        {
+          "metric": "NetworkIn",
+          "stat": "Sum",
+          "label": "Tráfico de entrada",
+          "unit": "Bytes",
+          "description": "Bytes recibidos por todas las interfaces de red."
+        },
+        {
+          "metric": "NetworkOut",
+          "stat": "Sum",
+          "label": "Tráfico de salida",
+          "unit": "Bytes",
+          "description": "Bytes enviados hacia afuera por la instancia."
+        }
+      ]
+    },
+    "AWS/RDS": {
+      "name": "RDS",
+      "metrics": [
+        {
+          "metric": "CPUUtilization",
+          "stat": "Average",
+          "label": "Uso de CPU",
+          "unit": "Percent",
+          "description": "Porcentaje de CPU usado por el motor de base de datos.",
+          "suggestedAlert": { "op": "gt", "value": 80, "windowMinutes": 5 }
+        },
+        {
+          "metric": "FreeStorageSpace",
+          "stat": "Minimum",
+          "label": "Espacio libre en disco",
+          "unit": "Bytes",
+          "description": "Almacenamiento disponible en la instancia.",
+          "suggestedAlert": { "op": "lt", "value": 2147483648, "windowMinutes": 5 }
+        },
+        {
+          "metric": "DatabaseConnections",
+          "stat": "Average",
+          "label": "Conexiones abiertas",
+          "unit": "Count",
+          "description": "Número de conexiones activas a la base de datos."
+        },
+        {
+          "metric": "ReadLatency",
+          "stat": "Average",
+          "label": "Latencia de lectura",
+          "unit": "Seconds",
+          "description": "Tiempo promedio por operación de lectura en disco."
+        }
+      ]
+    },
+    "AWS/SQS": {
+      "name": "SQS",
+      "metrics": [
+        {
+          "metric": "ApproximateAgeOfOldestMessage",
+          "stat": "Maximum",
+          "label": "Antigüedad del mensaje más viejo",
+          "unit": "Seconds",
+          "description": "Segundos que lleva esperando el mensaje más antiguo en la cola.",
+          "suggestedAlert": { "op": "gt", "value": 300, "windowMinutes": 5 }
+        },
+        {
+          "metric": "ApproximateNumberOfMessagesVisible",
+          "stat": "Average",
+          "label": "Mensajes pendientes",
+          "unit": "Count",
+          "description": "Mensajes disponibles para ser procesados."
+        },
+        {
+          "metric": "NumberOfMessagesSent",
+          "stat": "Sum",
+          "label": "Mensajes enviados",
+          "unit": "Count",
+          "description": "Mensajes agregados a la cola."
+        },
+        {
+          "metric": "NumberOfMessagesDeleted",
+          "stat": "Sum",
+          "label": "Mensajes procesados",
+          "unit": "Count",
+          "description": "Mensajes eliminados tras procesarse correctamente."
+        }
+      ]
+    },
+    "AWS/SNS": {
+      "name": "SNS",
+      "metrics": [
+        {
+          "metric": "NumberOfNotificationsFailed",
+          "stat": "Sum",
+          "label": "Notificaciones fallidas",
+          "unit": "Count",
+          "description": "Entregas que SNS no pudo completar.",
+          "suggestedAlert": { "op": "gt", "value": 0, "windowMinutes": 5 }
+        },
+        {
+          "metric": "NumberOfMessagesPublished",
+          "stat": "Sum",
+          "label": "Mensajes publicados",
+          "unit": "Count",
+          "description": "Eventos publicados en el tópico."
+        },
+        {
+          "metric": "NumberOfNotificationsDelivered",
+          "stat": "Sum",
+          "label": "Notificaciones entregadas",
+          "unit": "Count",
+          "description": "Entregas exitosas a los suscriptores."
+        }
+      ]
+    },
+    "AWS/CloudFront": {
+      "name": "CloudFront",
+      "metrics": [
+        {
+          "metric": "5xxErrorRate",
+          "stat": "Average",
+          "label": "Tasa de errores 5xx",
+          "unit": "Percent",
+          "description": "Porcentaje de peticiones que devolvieron error 5xx.",
+          "suggestedAlert": { "op": "gt", "value": 1, "windowMinutes": 5 }
+        },
+        {
+          "metric": "4xxErrorRate",
+          "stat": "Average",
+          "label": "Tasa de errores 4xx",
+          "unit": "Percent",
+          "description": "Porcentaje de peticiones con error 4xx."
+        },
+        {
+          "metric": "Requests",
+          "stat": "Sum",
+          "label": "Peticiones servidas",
+          "unit": "Count",
+          "description": "Total de solicitudes HTTP/HTTPS atendidas."
+        },
+        {
+          "metric": "CacheHitRate",
+          "stat": "Average",
+          "label": "Porcentaje de acierto en caché",
+          "unit": "Percent",
+          "description": "Peticiones respondidas desde caché sin ir al origen."
+        }
+      ]
+    },
+    "AWS/Bedrock": {
+      "name": "Bedrock",
+      "metrics": [
+        {
+          "metric": "InvocationClientErrors",
+          "stat": "Sum",
+          "label": "Errores de petición (4xx)",
+          "unit": "Count",
+          "description": "Invocaciones al modelo rechazadas por formato o cuota.",
+          "suggestedAlert": { "op": "gt", "value": 5, "windowMinutes": 5 }
+        },
+        {
+          "metric": "InvocationServerErrors",
+          "stat": "Sum",
+          "label": "Errores del modelo (5xx)",
+          "unit": "Count",
+          "description": "Fallos internos al invocar el modelo.",
+          "suggestedAlert": { "op": "gt", "value": 1, "windowMinutes": 5 }
+        },
+        {
+          "metric": "Invocations",
+          "stat": "Sum",
+          "label": "Consultas al modelo",
+          "unit": "Count",
+          "description": "Total de invocaciones realizadas."
+        },
+        {
+          "metric": "InvocationLatency",
+          "stat": "Average",
+          "label": "Latencia de respuesta",
+          "unit": "Milliseconds",
+          "description": "Tiempo promedio de respuesta del modelo."
+        },
+        {
+          "metric": "InputTokenCount",
+          "stat": "Sum",
+          "label": "Tokens de entrada",
+          "unit": "Count",
+          "description": "Total de tokens enviados al modelo."
+        }
+      ]
+    }
+  },
+  "billingAliases": {
+    "AWS Lambda": "AWS/Lambda",
+    "Amazon API Gateway": "AWS/ApiGateway",
+    "Amazon DynamoDB": "AWS/DynamoDB",
+    "Amazon Simple Storage Service": "AWS/S3",
+    "Amazon Elastic Compute Cloud - Compute": "AWS/EC2",
+    "EC2 - Other": "AWS/EC2",
+    "Amazon Relational Database Service": "AWS/RDS",
+    "Amazon Simple Queue Service": "AWS/SQS",
+    "Amazon Simple Notification Service": "AWS/SNS",
+    "Amazon CloudFront": "AWS/CloudFront",
+    "Amazon Bedrock": "AWS/Bedrock"
+  }
+}

@@ -16,3 +16,12 @@ Cada conector expone la misma interfaz: `discover(connection)`, `query(refs, fro
 permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resultados en las formas del contrato.
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
+
+## Instalar y probar
+
+Requiere Python 3.12 (`pytest`, `pyyaml` y `jsonschema` para validar contra `contract/openapi.yaml`):
+
+```bash
+pip install pytest pyyaml jsonschema
+PYTHONPATH=. pytest backend/catalog/tests -v
+```
