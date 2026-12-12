@@ -1,0 +1,1 @@
+Agrega una guía rápida en texto plano (`contract/frontend-payloads.txt`) con los formatos JSON de entrada y salida que el equipo de frontend envía y recibe de los conectores, alineada con `contract/openapi.yaml`.
