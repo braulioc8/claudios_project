@@ -83,7 +83,8 @@ issue (abierto) -> TOMO (asignado, rama, worktree) -> commits -> PR a la rama de
 
 ### 1.6 Después del merge
 - **Automático** (`.github/workflows/after-merge.yml`): se cierran los issues de `Closes #N` (GitHub solo lo hace
-  solo cuando el destino es `main`) y se borra la rama remota. Las ramas `main` y `*/toward-*` nunca se borran.
+  solo cuando el destino es `main`) y se borra la rama remota, solo si su nombre sigue `docs/process/versionado.md` (tarea o arreglo). `main`, las ramas
+  `*/toward-*` y cualquier rama con otro nombre nunca se borran.
 - **Tú**, en tu máquina:
   ```bash
   git worktree remove ../claudios-<issue>
