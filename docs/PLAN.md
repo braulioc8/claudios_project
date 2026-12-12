@@ -1,6 +1,7 @@
 # Plan de Claudios (v0.1.0, entrega del hackathon)
 
-Propuesta para que el equipo la revise. Lo que se apruebe aquí pasa a `main`, y sus tareas pasan a issues.
+Qué construimos, cómo y quién responde por cada parte. Las reglas de trabajo están en
+[`../CONTRIBUTING.md`](../CONTRIBUTING.md); las decisiones y sus razones, en [`decisions/`](decisions/).
 
 ## 1. Qué construimos y por qué
 
@@ -62,77 +63,100 @@ Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nues
   reglas y simular incidentes exige iniciar sesión.
 
 **Tecnologías:** tablero en React + TypeScript (Vite); backend en Python 3.12 con boto3 en Lambda; infraestructura en
-un archivo de AWS SAM (`infra/template.yaml`), con el que cada integrante puede desplegar su propia copia
-(`sam deploy --stack-name claudios-<nombre>`). Región `us-east-2`.
+AWS SAM; región `us-east-2`. Razones y alternativas en [`decisions/0004-tecnologias.md`](decisions/0004-tecnologias.md).
+Los datos de cada API (precios, límites, permisos) están en [`knowledge/proveedores.md`](knowledge/proveedores.md).
 
 ## 3. Estructura del repositorio y dueños
 
 | Carpeta | Qué es | Rol dueño |
 |---|---|---|
-| `contract/` | Contrato de datos, fixtures y su validador | Plataforma (cambios por PR pequeño) |
 | `apps/web/` | El tablero | Tablero |
-| `backend/connectors/aws/`, `supabase/`, `firebase/` | Conectores: autorización, descubrimiento, métricas, costos, registros, normalizados al contrato | Conexiones |
-| `backend/catalog/` | Catálogo curado de servicios y métricas | Conexiones |
+| `backend/connectors/`, `backend/catalog/` | Conectores de AWS, Supabase y Firebase, y el catálogo curado | Conexiones |
 | `infra/connect-role.yaml` | Plantilla del rol de solo lectura para la cuenta del usuario | Conexiones |
 | `backend/functions/alerts/`, `backend/functions/chaos/` | Evaluador de alertas y simulador de incidentes | Alertas |
-| `backend/functions/api/`, `backend/functions/copilot/`, `backend/shared/` | API (rutas del contrato), asistente, utilidades | Plataforma |
-| `infra/template.yaml` | Pila SAM: API Gateway, Lambdas, DynamoDB, Scheduler, SNS, Cognito | Plataforma |
-| `docs/`, `README.md` | Plan, guion de la demo y del video, README para el jurado | Plataforma |
+| `backend/functions/api/`, `backend/functions/copilot/`, `backend/shared/` | API, asistente, utilidades comunes | Plataforma |
+| `infra/template.yaml` | Pila SAM de toda la aplicación | Plataforma |
+| `contract/` | Formato de datos, fixtures y su validador (cambios por PR pequeño) | Plataforma |
+| `.github/`, `scripts/` | Plantillas, etiquetas, checks y automatizaciones del flujo | Plataforma |
+| `docs/` | Plan, proceso, decisiones, base de conocimiento, investigaciones | Todos; `docs/research/` es de quien investiga |
 | `changes/` | Una nota de cambio por rama | Cada quien la suya |
+| `README.md` | La cara del proyecto para el jurado | Plataforma, con todos |
+
+Cada carpeta de código tiene un `README.md` con lo que va ahí.
 
 ## 4. Roles
 
-| Rol | Persona | Entrega, demostrable por sí sola |
+| Rol | Persona | Responde por |
 |---|---|---|
 | **Tablero** | Daniel | Todas las pantallas, contra las fixtures y luego contra la API real |
 | **Conexiones** | Braulio | Conectar AWS, Supabase y Firebase; descubrir servicios; métricas, costos y registros normalizados |
 | **Alertas** | por definir | Reglas, evaluador cada minuto, correos, simulador de incidentes, registros con datos sensibles ocultos |
 | **Plataforma e IA** | por definir | Infraestructura, API, login, despliegue, asistente, README y video; integra los PR en la rama del hito |
 
-## 5. Tareas (pasan a issues al aprobar este plan)
+Un rol dice quién es dueño de cada carpeta y quién responde por esa parte. No limita lo que cada uno toma: las
+investigaciones, la documentación, la demo y los bugs son de quien los tome (`CONTRIBUTING.md` §3).
 
-Prioridad 1 es lo que la demo necesita sí o sí; 2, lo que la hace ganar; 3, solo si sobra margen.
-"Depende de" indica qué tiene que existir antes; todo lo demás arranca en paralelo contra las fixtures.
+## 5. Trabajo inicial
 
-| # | Tarea | Rol | Prioridad | Depende de |
+Esta lista se convierte en issues, con sus etiquetas, cuando los fundamentos se fusionan en `main`. Desde ese
+momento **los issues mandan** y esta tabla no se actualiza más.
+
+Prioridad 1: la demo lo necesita; 2: la hace ganar; 3: solo si sobra margen. "Depende de" dice qué debe existir
+antes; todo lo demás arranca en paralelo contra las fixtures.
+
+### Investigaciones
+| # | Pregunta | Área | Proveedor | Prioridad |
 |---|---|---|---|---|
-| 1 | Contrato, fixtures y validador (esta rama) | Plataforma | 1 | — |
-| 2 | Pila SAM base desplegada: API Gateway, Lambda `api` que sirve las fixtures, DynamoDB, SNS | Plataforma | 1 | 1 |
-| 3 | Esqueleto del tablero: layout, navegación, cliente de API, sello de `provenance` | Tablero | 1 | 1 |
-| 4 | Conectar AWS: plantilla del rol, enlace quick-create, registro de la conexión, STS AssumeRole | Conexiones | 1 | 2 |
-| 5 | Descubrir servicios y consultar métricas de AWS, con el catálogo curado | Conexiones | 1 | 4 |
-| 6 | Costos de AWS por servicio, con caché | Conexiones | 1 | 4 |
-| 7 | Tablero: grilla de servicios y detalle con gráficas | Tablero | 1 | 3 |
-| 8 | Tablero: costos, alertas, formulario de reglas y pantalla "Conectar cuenta" | Tablero | 1 | 3 |
-| 9 | Evaluador de alertas, correo por SNS y eventos de alerta | Alertas | 1 | 2 |
-| 10 | Simulador de incidentes (Lambda `chaos` y `/simulate`) | Alertas | 1 | 2 |
-| 11 | Rutas reales de la API que usan los conectores | Plataforma | 1 | 5, 6 |
-| 12 | Tablero en Amplify Hosting con URL pública | Plataforma | 1 | 3 |
-| 13 | README para el jurado, guion de la demo y video | Plataforma, con todos | 1 | 11, 12 |
-| 14 | Conectar Supabase (OAuth, métricas y registros) | Conexiones | 2 | 4 |
-| 15 | Asistente con Bedrock | Plataforma | 2 | 11 |
-| 16 | Registros de CloudWatch Logs, con datos sensibles ocultos | Alertas | 2 | 4 |
-| 17 | Login con Cognito y espacio de demo de solo lectura | Plataforma | 2 | 2 |
-| 18 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | Conexiones | 2 | 4 |
-| 19 | Fijar métricas en el tablero y vista de varias cuentas | Tablero | 2 | 7 |
-| 20 | Costos de Firebase (estimados) y más proveedores (Vercel, GitHub Actions, Cloudflare) | Conexiones | 3 | 18 |
+| R1 | ¿Cuáles son los criterios de evaluación del jurado y qué es el "toolkit de integración" del reto? (Discord del evento; resultado en `docs/knowledge/competencia.md`) | demo | aws | 1 |
+| R2 | ¿Qué métricas importan en cada servicio principal de AWS, con qué nombre claro, unidad y umbral? (base del catálogo) | conexiones | aws | 1 |
+| R3 | ¿Qué permisos mínimos necesita el rol de solo lectura para métricas, alarmas, registros y costos? | conexiones | aws | 1 |
+| R4 | ¿Cómo usaría el asistente el AWS MCP Server o el Agent Toolkit for AWS, y vale la pena frente a Bedrock con nuestras propias herramientas? | ia | aws | 1 |
+| R5 | ¿Cuánto cuesta nuestra propia infraestructura y qué cubre la capa gratuita? ¿Qué presupuesto y alarma de gasto ponemos? | plataforma | aws | 2 |
+| R6 | ¿Qué métricas, registros y costos obtenemos de Supabase con OAuth y la Management API? | conexiones | supabase | 2 |
+| R7 | ¿Qué métricas y errores de Firebase obtenemos por Cloud Monitoring y Cloud Logging con OAuth de Google? | conexiones | firebase | 2 |
+| R8 | ¿Qué ofrecen Datadog, Grafana y los dashboards de CloudWatch, y cuál es nuestro diferencial para el video? | demo | — | 2 |
 
-Antes del cierre dejamos un margen sin funciones nuevas: solo arreglos, ensayo de la demo y grabación del video.
+### Tareas
+| # | Tarea | Área | Proveedor | Prioridad | Depende de |
+|---|---|---|---|---|---|
+| T1 | Pila SAM base desplegada: API Gateway, Lambda `api` que sirve las fixtures, DynamoDB, SNS | plataforma | aws | 1 | — |
+| T2 | Esqueleto del tablero: layout, navegación, cliente de API, sello de `provenance`, versión en el pie | tablero | — | 1 | — |
+| T3 | Conectar AWS: plantilla del rol, enlace quick-create, registro de la conexión, STS AssumeRole | conexiones | aws | 1 | T1, R3 |
+| T4 | Descubrir servicios y consultar métricas de AWS, con el catálogo curado | conexiones | aws | 1 | T3, R2 |
+| T5 | Costos de AWS por servicio, con caché | conexiones | aws | 1 | T3 |
+| T6 | Tablero: grilla de servicios y detalle con gráficas | tablero | — | 1 | T2 |
+| T7 | Tablero: costos, alertas, formulario de reglas y pantalla "Conectar cuenta" | tablero | — | 1 | T2 |
+| T8 | Evaluador de alertas, correo por SNS y eventos de alerta | alertas | aws | 1 | T1 |
+| T9 | Simulador de incidentes (Lambda `chaos` y `/simulate`) | alertas | aws | 1 | T1 |
+| T10 | Rutas reales de la API que usan los conectores | plataforma | aws | 1 | T4, T5 |
+| T11 | Tablero en Amplify Hosting con URL pública | plataforma | aws | 1 | T2 |
+| T12 | README para el jurado, guion de la demo y video | demo | aws | 1 | T10, T11 |
+| T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 |
+| T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 |
+| T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 |
+| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 |
+| T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 |
+| T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 |
+| T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 |
+| T20 | Más proveedores: Vercel, GitHub Actions, Cloudflare | conexiones | — | 3 | T10 |
+
+Antes del cierre dejamos un margen sin funciones nuevas: solo arreglos, ensayo de la demo, grabación del video y la
+revisión contra `docs/knowledge/competencia.md`.
 
 ## 6. La demo y el video (5 minutos como máximo; pasarse descalifica)
 
 1. El problema en 20 segundos: la consola de AWS, diez pestañas, una factura sorpresa.
 2. Conecto mi cuenta de AWS en un clic; aparecen solos los servicios que uso, con salud y costo.
 3. Abro un servicio: métricas con nombres claros; fijo una en mi tablero.
-4. Supabase (y Firebase, si llegó) en el mismo tablero.
+4. Supabase y Firebase en el mismo tablero.
 5. Aprieto "simular incidente": los errores suben en vivo, salta la alerta y llega el correo.
 6. Le pregunto al asistente qué pasó.
-7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (las reglas lo piden expresamente).
+7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
 
 La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
 
-## 7. Lo que ya existe en el repositorio
+## 7. Lo que ya existía
 
-Las ramas `backendAWS` y `frontendAWS` tienen solo carpetas vacías y un `issues.txt`. Esta propuesta divide el
-trabajo por piezas demostrables con un contrato común, en lugar de back y front por separado. Propuesta: cerrar el
-PR #1 sin fusionar y conservar esas ramas como historia, con el acuerdo de Braulio.
+Las ramas `backendAWS` y `frontendAWS` tenían solo carpetas vacías y un `issues.txt`. Este plan divide el trabajo por
+piezas demostrables con un contrato común (decisión 0005). El PR #1 se cierra sin fusionar, con el acuerdo de
+Braulio, y esas ramas se conservan como historia.

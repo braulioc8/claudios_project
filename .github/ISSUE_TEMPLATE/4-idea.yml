@@ -1,0 +1,23 @@
+name: Idea
+description: Una propuesta para evaluar; si se aprueba, se convierte en tareas
+title: "[Idea] "
+labels: ["tipo: idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: La idea
+    validations:
+      required: true
+  - type: textarea
+    id: por-que
+    attributes:
+      label: Por qué vale la pena
+      description: Qué problema resuelve, cómo ayuda a la demo o al jurado.
+    validations:
+      required: true
+  - type: textarea
+    id: costo
+    attributes:
+      label: Qué implica
+      description: Partes del producto que toca, riesgos, alternativas.

@@ -1,0 +1,31 @@
+name: Investigación
+description: Una pregunta que responder con evidencia (servicios de AWS, APIs de proveedores, costos, competencia...)
+title: "[Investigación] "
+labels: ["tipo: investigacion"]
+body:
+  - type: textarea
+    id: pregunta
+    attributes:
+      label: Pregunta
+      description: Una pregunta concreta que se pueda responder. Si son varias, un issue por cada una.
+    validations:
+      required: true
+  - type: textarea
+    id: para-que
+    attributes:
+      label: Para qué la necesitamos
+      description: Qué decisión o qué tarea depende de la respuesta.
+    validations:
+      required: true
+  - type: textarea
+    id: entregable
+    attributes:
+      label: Entregable
+      description: Dónde queda la respuesta.
+      value: "docs/research/<tema>.md con la plantilla de docs/research/README.md; los datos estables pasan a docs/knowledge/; el trabajo que surja, a issues nuevos."
+    validations:
+      required: true
+  - type: textarea
+    id: pistas
+    attributes:
+      label: Pistas y fuentes iniciales

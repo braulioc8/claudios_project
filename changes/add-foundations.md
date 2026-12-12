@@ -1,2 +1,3 @@
-Bases de trabajo del equipo: plan del proyecto, contrato de datos entre el backend y el tablero con datos de ejemplo
-validados, y las reglas para trabajar en paralelo sin chocar.
+Bases del proyecto para trabajar en paralelo, personas y agentes de cualquier proveedor: la idea y el plan, el
+contrato de datos con ejemplos validados, el flujo de issues, etiquetas, ramas y versiones, la limpieza automática al
+fusionar, y una base de conocimiento con las reglas del concurso.
