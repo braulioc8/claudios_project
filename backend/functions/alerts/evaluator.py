@@ -100,7 +100,7 @@ def _evaluate_rule(rule, series, now, point_timestamps, result):
                   provenance=dict(provenance))
 
 
-def build_events(rules, assessments, previous_states, *, at):
+def build_events(rules, assessments, previous_states, *, at, scope=""):
     """Create events only on transitions; callers persist state and events atomically.
 
     previous_states maps (rule ID, origin) to 'firing' or 'ok'. An unknown prior state
@@ -137,12 +137,12 @@ def build_events(rules, assessments, previous_states, *, at):
         origin_text = {"real": "real", "estimated": "estimado", "demo": "de demostración"}[origin]
         value = assessment["value"]
         limit = rule["threshold"]["value"]
-        label = rule["name"]
+        label = " ".join("".join(c if c.isprintable() else " " for c in rule["name"]).split())
         if event_state == "firing":
             message = f"La regla {label} cumplió su condición: valor {value}, umbral {limit} (dato {origin_text}). Revisa la métrica y sus registros."
         else:
             message = f"La regla {label} volvió a la normalidad: valor {value}, umbral {limit} (dato {origin_text}). Revisa la métrica si el problema reaparece."
-        identity = json.dumps([rule_id, event_state, event_time], ensure_ascii=False, separators=(",", ":"))
+        identity = json.dumps([scope, rule_id, origin, event_state, event_time], ensure_ascii=False, separators=(",", ":"))
         events.append({"id": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
                        "ruleId": rule_id, "state": event_state, "value": value,
                        "threshold": limit, "at": event_time, "message": message})

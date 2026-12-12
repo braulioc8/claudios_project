@@ -28,3 +28,22 @@ La integración debe conservar el estado por regla y origen, usar la misma hora 
 reintentos y guardar estado y eventos de forma atómica. El envío requiere reintentos recuperables;
 todavía no hay almacenamiento ni notificaciones. La entrada numérica usa tipos JSON (`int` o
 `float`); los valores `Decimal` deben convertirse explícitamente en el adaptador.
+
+## Preparación de integración de alertas
+
+`backend/functions/alerts/integration.py` coordina una evaluación con interfaces para leer reglas,
+consultar métricas, guardar resultados e informar cada evaluación. Cada regla lleva un ámbito y una revisión; el almacenamiento
+separa los estados por ámbito, regla y origen. La operación de guardado debe comprobar las revisiones
+de regla y estado, guardar el nuevo estado y los eventos, y registrar los avisos pendientes en una
+misma transacción. Un conflicto o error debe propagarse para reintento con la misma hora lógica.
+
+Las interfaces aún necesitan adaptadores reales de #10 y #12, un ejecutor programado y un proceso
+que envíe los avisos pendientes. Los errores y resultados no evaluables deben hacerse visibles en esa
+integración. Una confirmación de SNS perdida puede producir un correo duplicado al reintentar; no se
+garantiza entrega exactamente una vez. No hay configuración SAM ni llamadas AWS en esta preparación.
+
+El adaptador de métricas debe comprobar que la conexión pertenece al ámbito de la regla antes de
+consultarla. Una revisión nueva de una regla inicia una condición nueva; una evaluación no disponible
+no resuelve una alerta anterior. El adaptador de observabilidad debe registrar los resultados no
+evaluables y los errores sin incluir secretos. Un reintento puede consultar de nuevo al proveedor antes
+de detectar un resultado previamente guardado.
