@@ -1,0 +1,12 @@
+ISSUES - backendAWS (MVC + AWS us-east-2)
+========================================
+
+[ ] 1. Configurar backend/app/config/ (region us-east-2, variables de entorno, sin llaves hardcodeadas).
+[ ] 2. Definir modelos en backend/app/models/ (metrics, logs, services, dashboards, alerts, users).
+[ ] 3. Implementar ingesta asincrona: API Gateway -> Amazon SQS -> AWS Lambda (Python arm64) -> DynamoDB (con TTL).
+[ ] 4. Implementar colectores en backend/app/services/collectors/ (supabase, gcp, aws, custom webhook) + EventBridge Scheduler.
+[ ] 5. Implementar endpoints y controllers MVC en backend/app/controllers/ y backend/app/routes/ (ingest, metrics, dashboards, connectors, ai).
+[ ] 6. Integrar Amazon Bedrock (amazon.nova-lite-v1:0 via Converse API) + Strands Agents en backend/app/services/ai/ con maxTokens, log de usage/costo USD y cache SHA-256 en DynamoDB.
+[ ] 7. Configurar reportes exportables en S3 privado con URLs prefirmadas temporales en backend/app/views/reports/.
+[ ] 8. Definir infraestructura reproducible en backend/infra/ (AWS CDK stacks + politicas IAM minimo privilegio y guardarrailes MCP).
+[ ] 9. Agregar pruebas unitarias y de integracion en backend/tests/.
