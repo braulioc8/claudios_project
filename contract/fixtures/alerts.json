@@ -1,0 +1,20 @@
+[
+  {
+    "id": "evt-2",
+    "ruleId": "rule-1",
+    "state": "firing",
+    "value": 14,
+    "threshold": 5,
+    "at": "2026-12-12T17:55:00Z",
+    "message": "La función claudios-chaos tuvo 14 errores en 5 minutos (límite: 5). Revisa sus registros recientes."
+  },
+  {
+    "id": "evt-1",
+    "ruleId": "rule-1",
+    "state": "resolved",
+    "value": 0,
+    "threshold": 5,
+    "at": "2026-12-12T15:10:00Z",
+    "message": "La función claudios-chaos volvió a la normalidad."
+  }
+]

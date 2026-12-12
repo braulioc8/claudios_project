@@ -1,0 +1,361 @@
+openapi: 3.1.0
+info:
+  title: Claudios API
+  version: 0.1.0
+  description: >
+    The single data format between the backend and the dashboard. Every provider (AWS, Supabase, Firebase)
+    is normalized to these shapes. Change it only through a small PR that the whole team sees.
+    Every value that comes from a provider carries `provenance`: whether it is real, estimated or demo data,
+    and when it was fetched.
+servers:
+  - url: http://localhost:3001
+    description: local mock (fixtures)
+paths:
+  /connections:
+    get:
+      summary: Accounts connected to the workspace
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Connection" } } } } }
+  /connections/{provider}/start:
+    post:
+      summary: Start connecting a provider. AWS returns a CloudFormation quick-create link; Supabase and Firebase return an OAuth URL.
+      parameters: [{ $ref: "#/components/parameters/Provider" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectStart" } } } }
+  /connections/{provider}/callback:
+    get:
+      summary: OAuth callback (Supabase, Firebase). Exchanges the code, stores the tokens encrypted, redirects to the dashboard.
+      parameters:
+        - { $ref: "#/components/parameters/Provider" }
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to the dashboard }
+  /connections/aws:
+    post:
+      summary: Register an AWS account after its read-only role stack was created
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AwsConnectionRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Connection" } } } }
+  /connections/{connectionId}:
+    delete:
+      summary: Disconnect an account
+      parameters: [{ $ref: "#/components/parameters/ConnectionId" }]
+      responses:
+        "204": { description: Removed }
+  /services:
+    get:
+      summary: Services discovered in the connected accounts (only what is actually in use)
+      parameters:
+        - { name: connectionId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Service" } } } } }
+  /services/{serviceId}/metrics:
+    get:
+      summary: Metrics available for one service; curated ones first
+      parameters: [{ name: serviceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MetricDescriptor" } } } } }
+  /metrics/query:
+    post:
+      summary: Time series for one or more metrics
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MetricQuery" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Series" } } } } }
+  /costs:
+    get:
+      summary: Costs per service in USD
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: connectionId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CostItem" } } } } }
+  /logs:
+    get:
+      summary: Recent log entries, secrets and personal data redacted
+      parameters:
+        - { name: connectionId, in: query, required: false, schema: { type: string } }
+        - { name: service, in: query, required: false, schema: { type: string } }
+        - { name: level, in: query, required: false, schema: { $ref: "#/components/schemas/LogLevel" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 50, maximum: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LogEntry" } } } } }
+  /dashboard:
+    get:
+      summary: The workspace's pinned widgets
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
+    put:
+      summary: Save the pinned widgets
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
+  /alert-rules:
+    get:
+      summary: Alert rules
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AlertRule" } } } } }
+    post:
+      summary: Create an alert rule (the id is assigned by the server)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+  /alert-rules/{ruleId}:
+    put:
+      summary: Update an alert rule
+      parameters: [{ name: ruleId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+    delete:
+      summary: Delete an alert rule
+      parameters: [{ name: ruleId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Removed }
+  /alerts:
+    get:
+      summary: Alert events, newest first
+      parameters:
+        - { name: state, in: query, required: false, schema: { type: string, enum: [firing, resolved] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AlertEvent" } } } } }
+  /simulate:
+    post:
+      summary: Start a real, small incident in our own demo account (for the live demo)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SimulationRequest" } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationStarted" } } } }
+  /copilot:
+    post:
+      summary: Ask the AI assistant about the workspace (it answers from this API's own data)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CopilotQuestion" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CopilotAnswer" } } } }
+components:
+  parameters:
+    Provider: { name: provider, in: path, required: true, schema: { $ref: "#/components/schemas/Provider" } }
+    ConnectionId: { name: connectionId, in: path, required: true, schema: { type: string } }
+  schemas:
+    Provider:
+      type: string
+      enum: [aws, supabase, firebase]
+    Provenance:
+      type: object
+      description: Where a value comes from. A demo or estimated value is never shown as real.
+      required: [origin, fetchedAt]
+      properties:
+        origin: { type: string, enum: [real, estimated, demo] }
+        fetchedAt: { type: string, format: date-time }
+    Health:
+      type: string
+      enum: [ok, warning, alarm, unknown]
+    Connection:
+      type: object
+      required: [id, provider, name, status]
+      properties:
+        id: { type: string }
+        provider: { $ref: "#/components/schemas/Provider" }
+        name: { type: string, description: "Human name: AWS account alias, Supabase project, Firebase project" }
+        externalAccountId: { type: string, description: "AWS account id, Supabase project ref or Google project id" }
+        status: { type: string, enum: [pending, connected, error] }
+        regions: { type: array, items: { type: string }, description: AWS only }
+        lastSyncAt: { type: string, format: date-time }
+        error: { type: string }
+    ConnectStart:
+      type: object
+      required: [kind, url]
+      properties:
+        kind: { type: string, enum: [oauth, cloudformation] }
+        url: { type: string, format: uri }
+        externalId: { type: string, description: "AWS only: the external id the role trusts" }
+    AwsConnectionRequest:
+      type: object
+      required: [roleArn, externalId]
+      properties:
+        roleArn: { type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/.+$" }
+        externalId: { type: string }
+        name: { type: string }
+        regions: { type: array, items: { type: string }, default: [us-east-2] }
+    Service:
+      type: object
+      required: [id, connectionId, provider, key, name, health, provenance]
+      properties:
+        id: { type: string, description: "Stable id: <connectionId>:<key>[:<region>]" }
+        connectionId: { type: string }
+        provider: { $ref: "#/components/schemas/Provider" }
+        key: { type: string, description: "AWS/Lambda, AWS/DynamoDB, supabase/database, firebase/firestore..." }
+        name: { type: string, description: Human name shown on the card }
+        region: { type: string }
+        resourceCount: { type: integer, minimum: 0 }
+        health: { $ref: "#/components/schemas/Health" }
+        monthToDateCostUsd: { type: number }
+        curated: { type: boolean, description: "True when the catalog defines its key metrics; false shows the generic view" }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    Stat:
+      type: string
+      enum: [Sum, Average, Minimum, Maximum, SampleCount, p50, p90, p95, p99]
+    MetricRef:
+      type: object
+      required: [connectionId, service, metric, stat]
+      properties:
+        connectionId: { type: string }
+        service: { type: string, description: Service.key }
+        metric: { type: string, description: "Provider's metric name, e.g. Errors" }
+        dimensions: { type: object, additionalProperties: { type: string } }
+        stat: { $ref: "#/components/schemas/Stat" }
+        region: { type: string }
+    MetricDescriptor:
+      type: object
+      required: [ref, label, unit, curated]
+      properties:
+        ref: { $ref: "#/components/schemas/MetricRef" }
+        label: { type: string, description: "Plain-language name, e.g. Errores por minuto" }
+        unit: { type: string, description: "Count, Milliseconds, Percent, Bytes, USD..." }
+        curated: { type: boolean }
+        description: { type: string }
+        suggestedAlert: { $ref: "#/components/schemas/Threshold" }
+    MetricQuery:
+      type: object
+      required: [refs, from, to]
+      properties:
+        refs: { type: array, minItems: 1, maxItems: 20, items: { $ref: "#/components/schemas/MetricRef" } }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        periodSeconds: { type: integer, minimum: 60, default: 300 }
+    Point:
+      type: object
+      required: [t, v]
+      properties:
+        t: { type: string, format: date-time }
+        v: { type: number }
+    Series:
+      type: object
+      required: [ref, label, unit, periodSeconds, points, provenance]
+      properties:
+        ref: { $ref: "#/components/schemas/MetricRef" }
+        label: { type: string }
+        unit: { type: string }
+        periodSeconds: { type: integer }
+        points: { type: array, items: { $ref: "#/components/schemas/Point" } }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    CostItem:
+      type: object
+      required: [connectionId, provider, service, amountUsd, periodStart, periodEnd, provenance]
+      properties:
+        connectionId: { type: string }
+        provider: { $ref: "#/components/schemas/Provider" }
+        service: { type: string, description: "Service.key when it maps to one, else the provider's billing name" }
+        amountUsd: { type: number }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    LogLevel:
+      type: string
+      enum: [error, warn, info]
+    LogEntry:
+      type: object
+      required: [connectionId, service, at, level, message, provenance]
+      properties:
+        connectionId: { type: string }
+        service: { type: string }
+        at: { type: string, format: date-time }
+        level: { $ref: "#/components/schemas/LogLevel" }
+        message: { type: string, description: "Redacted: tokens, passwords, keys and emails replaced by [redacted]" }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    Widget:
+      type: object
+      required: [id, title, kind]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        kind: { type: string, enum: [metric, cost, alerts, logs] }
+        refs: { type: array, items: { $ref: "#/components/schemas/MetricRef" } }
+    Dashboard:
+      type: object
+      required: [widgets]
+      properties:
+        widgets: { type: array, items: { $ref: "#/components/schemas/Widget" } }
+    Threshold:
+      type: object
+      required: [op, value, windowMinutes]
+      properties:
+        op: { type: string, enum: [gt, lt] }
+        value: { type: number }
+        windowMinutes: { type: integer, minimum: 1 }
+    AlertTarget:
+      oneOf:
+        - type: object
+          required: [kind, ref]
+          properties:
+            kind: { const: metric }
+            ref: { $ref: "#/components/schemas/MetricRef" }
+        - type: object
+          required: [kind, scope]
+          properties:
+            kind: { const: cost }
+            scope: { type: string, enum: [month-to-date, forecast-month] }
+            connectionId: { type: string, description: Omit for the whole workspace }
+    AlertRule:
+      type: object
+      required: [name, target, threshold, notify, enabled]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        target: { $ref: "#/components/schemas/AlertTarget" }
+        threshold: { $ref: "#/components/schemas/Threshold" }
+        notify: { type: array, items: { type: string, format: email } }
+        enabled: { type: boolean }
+    AlertEvent:
+      type: object
+      required: [id, ruleId, state, value, threshold, at, message]
+      properties:
+        id: { type: string }
+        ruleId: { type: string }
+        state: { type: string, enum: [firing, resolved] }
+        value: { type: number }
+        threshold: { type: number }
+        at: { type: string, format: date-time }
+        message: { type: string, description: "Plain language: what happened, where, and what to check" }
+    SimulationRequest:
+      type: object
+      required: [scenario]
+      properties:
+        scenario: { type: string, enum: [lambda-errors, lambda-latency, cost-spike] }
+    SimulationStarted:
+      type: object
+      required: [scenario, startedAt]
+      properties:
+        scenario: { type: string }
+        startedAt: { type: string, format: date-time }
+    CopilotQuestion:
+      type: object
+      required: [question]
+      properties:
+        question: { type: string, maxLength: 1000 }
+    CopilotAnswer:
+      type: object
+      required: [answer]
+      properties:
+        answer: { type: string }
+        references: { type: array, items: { $ref: "#/components/schemas/MetricRef" } }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

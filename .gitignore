@@ -1,0 +1,23 @@
+# Local material that never enters the public repository
+private/
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+build/
+.aws-sam/
+__pycache__/
+*.pyc
+.venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local worktrees
+.worktrees/
