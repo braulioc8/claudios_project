@@ -7,6 +7,7 @@ import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
 import { Chip } from '../ui/Badges'
 import { Icon } from '../ui/Icon'
+import { SimularIncidente } from './SimularIncidente'
 
 const describeTarget = (r: AlertRule, services: Service[]): string => {
   if (r.target.kind === 'cost') return r.target.scope === 'month-to-date' ? 'Gasto del mes' : 'Gasto proyectado del mes'
@@ -48,6 +49,8 @@ export function Alertas() {
               </section>
               <RuleForm services={services} onCreated={(r) => setAdded((a) => [...a, r])} />
             </div>
+            <div className="stack">
+            <SimularIncidente onFired={state.reload} />
             <section className="card" aria-labelledby="h-historial">
               <h2 id="h-historial">Historial de alertas</h2>
               {events.length === 0 ? <Empty>Todavía no se ha disparado ninguna alerta.</Empty> : (
@@ -61,6 +64,7 @@ export function Alertas() {
                 </ul>
               )}
             </section>
+            </div>
           </div>
         )}
       </Async>

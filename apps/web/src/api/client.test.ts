@@ -29,6 +29,39 @@ describe('api client', () => {
     const api = createApi('https://api.example.test', fetchMock)
     await expect(api.services()).rejects.toMatchObject({ name: 'ApiError', status: 403, code: 'forbidden', message: 'No tienes permiso.' })
   })
+  it('demo: simulate makes a firing alert appear a moment later, and not before', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = createApi('', undefined, { demoAlertDelayMs: 1000 })
+      const before = await api.alerts()
+      const started = await api.simulate('lambda-latency')
+      expect(started.scenario).toBe('lambda-latency')
+      expect(Number.isNaN(Date.parse(started.startedAt))).toBe(false)
+      expect(await api.alerts()).toEqual(before)          // nothing yet
+      await vi.advanceTimersByTimeAsync(1000)
+      const after = await api.alerts()
+      expect(after).toHaveLength(before.length + 1)
+      expect(after[0]).toMatchObject({ state: 'firing', ruleId: 'rule-demo' })
+      expect(before.map((e) => e.id)).not.toContain(after[0].id)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('live: simulate posts the scenario to /simulate', async () => {
+    const started = { scenario: 'lambda-errors', startedAt: '2026-12-12T18:00:00Z' }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(started), { status: 202 }))
+    const api = createApi('https://api.example.test', fetchMock)
+    expect(await api.simulate('lambda-errors')).toEqual(started)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.example.test/simulate')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({ scenario: 'lambda-errors' })
+  })
+  it('live: simulate surfaces an API failure instead of pretending it started', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'simulator_busy', message: 'Ya hay un incidente en curso.' }), { status: 409 }))
+    const api = createApi('https://api.example.test', fetchMock)
+    await expect(api.simulate('cost-spike')).rejects.toMatchObject({ name: 'ApiError', status: 409, message: 'Ya hay un incidente en curso.' })
+  })
   it('keeps a generic message when the error body is not JSON', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('boom', { status: 502 }))
     const api = createApi('https://api.example.test', fetchMock)

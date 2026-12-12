@@ -1,7 +1,7 @@
 import { fixtures } from './fixtures'
 import type {
   AlertEvent, AlertRule, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry, MetricDescriptor,
-  MetricQuery, Provider, Series, Service,
+  MetricQuery, Provider, Scenario, Series, Service, SimulationStarted,
 } from './types'
 
 /** An error answer from the API (shape `Error` in the contract) or a failed request. */
@@ -26,13 +26,33 @@ export interface Api {
   createAlertRule(rule: AlertRule): Promise<AlertRule>
   startConnection(provider: Provider): Promise<ConnectStart>
   copilot(question: string): Promise<CopilotAnswer>
+  /** Starts a small incident in the team's own demo account. The alert then shows up in `alerts()`. */
+  simulate(scenario: Scenario): Promise<SimulationStarted>
 }
+
+/** In demo mode there is no backend: a made-up alert appears this long after the incident starts. */
+const DEMO_ALERT_DELAY_MS = 2500
+
+const DEMO_ALERT_TEXT: Record<Scenario, { value: number; threshold: number; message: string }> = {
+  'lambda-errors': { value: 12, threshold: 5, message: 'La función de prueba tuvo 12 errores en 5 minutos (límite: 5). Revisa sus registros recientes.' },
+  'lambda-latency': { value: 4.8, threshold: 3, message: 'La función de prueba tardó 4,8 s en responder (límite: 3 s). Revisa qué la está frenando.' },
+  'cost-spike': { value: 41.2, threshold: 35, message: 'El gasto del mes subió a $41.20 (límite: $35.00). Mira en Costos qué servicio lo causó.' },
+}
+
+const demoAlert = (scenario: Scenario, at: string): AlertEvent => ({
+  id: `evt-demo-${Date.parse(at)}`,
+  ruleId: 'rule-demo',
+  state: 'firing',
+  at,
+  ...DEMO_ALERT_TEXT[scenario],
+})
 
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
   a.connectionId === b.connectionId && a.service === b.service && a.metric === b.metric
 
-function demoApi(): Api {
+function demoApi(alertDelayMs: number): Api {
   const wait = <T,>(value: T) => Promise.resolve(structuredClone(value))
+  const simulated: AlertEvent[] = []   // alerts "fired" by simulate(), newest first (the contract order)
   return {
     mode: 'demo',
     connections: () => wait(fixtures.connections),
@@ -42,8 +62,13 @@ function demoApi(): Api {
     costs: () => wait(fixtures.costs),
     logs: (limit = 50) => wait(fixtures.logs.slice(0, limit)),
     alertRules: () => wait(fixtures.alertRules),
-    alerts: () => wait(fixtures.alerts),
+    alerts: () => wait([...simulated, ...fixtures.alerts]),
     createAlertRule: (rule) => wait({ ...rule, id: `rule-demo-${Date.now()}` }),
+    simulate: (scenario) => {
+      const startedAt = new Date().toISOString()
+      setTimeout(() => simulated.unshift(demoAlert(scenario, new Date().toISOString())), alertDelayMs)
+      return wait<SimulationStarted>({ scenario, startedAt })
+    },
     startConnection: () => wait<ConnectStart>({ kind: 'oauth', url: 'https://example.invalid/demo' }),
     copilot: () =>
       wait<CopilotAnswer>({
@@ -54,9 +79,13 @@ function demoApi(): Api {
   }
 }
 
-export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
+export function createApi(
+  baseUrl: string,
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+  { demoAlertDelayMs = DEMO_ALERT_DELAY_MS }: { demoAlertDelayMs?: number } = {},
+): Api {
   const base = baseUrl.trim().replace(/\/$/, '')
-  if (!base) return demoApi()
+  if (!base) return demoApi(demoAlertDelayMs)
 
   async function call<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetchImpl(base + path, { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -89,6 +118,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
     createAlertRule: (rule) => call('/alert-rules', post(rule)),
     startConnection: (p) => call(`/connections/${p}/start`, { method: 'POST' }),
     copilot: (question) => call('/copilot', post({ question })),
+    simulate: (scenario) => call('/simulate', post({ scenario })),
   }
 }
 
