@@ -11,7 +11,9 @@ import subprocess
 import sys
 
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)", re.IGNORECASE)
-KEEP_BRANCH = re.compile(r"^(main|v\d+\.\d+\.\d+/toward-v\d+\.\d+\.\d+)$")
+# Only branches made under docs/process/versionado.md are deleted: task branches and fixes to a published version.
+# Milestone branches, main and any branch with another name (someone's own long-lived branch) are always kept.
+DELETABLE = re.compile(r"^(v\d+\.\d+\.\d+/(?!toward-)[a-z0-9-]+|v\d+\.\d+\.\d+-\d+-fix-[a-z0-9-]+)$")
 dry_run = "--dry-run" in sys.argv
 
 pr = os.environ["PR_NUMBER"]
@@ -31,7 +33,7 @@ def gh(*args):
 for issue in sorted(set(CLOSING.findall(body)), key=int):
     gh("issue", "close", issue, "--reason", "completed", "--comment", f"Cerrado al fusionar #{pr}.")
 
-if same_repo and head and not KEEP_BRANCH.match(head):
+if same_repo and DELETABLE.match(head):
     gh("api", "-X", "DELETE", f"repos/{{owner}}/{{repo}}/git/refs/heads/{head}")
 else:
     print(f"keep branch '{head}'")
