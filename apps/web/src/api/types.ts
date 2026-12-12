@@ -1,0 +1,20 @@
+import type { components } from './schema'
+
+// Every shape comes from contract/openapi.yaml (npm run gen:types). Never write one by hand here.
+type S = components['schemas']
+export type Provider = S['Provider']
+export type Provenance = S['Provenance']
+export type Health = S['Health']
+export type Connection = S['Connection']
+export type ConnectStart = S['ConnectStart']
+export type Service = S['Service']
+export type MetricDescriptor = S['MetricDescriptor']
+export type MetricRef = S['MetricRef']
+export type MetricQuery = S['MetricQuery']
+export type Series = S['Series']
+export type CostItem = S['CostItem']
+export type LogEntry = S['LogEntry']
+export type AlertRule = S['AlertRule']
+export type AlertEvent = S['AlertEvent']
+export type CopilotAnswer = S['CopilotAnswer']
+export type Origin = Provenance['origin']
