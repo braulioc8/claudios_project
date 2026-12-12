@@ -1,0 +1,1 @@
+En «Límites y alertas» se puede apretar «Simular incidente», elegir un escenario y ver cómo la alerta queda registrada en el historial sin recargar la página; sin API configurada, el incidente y la alerta son de ejemplo y se marcan como demo.
