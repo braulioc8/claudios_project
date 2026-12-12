@@ -1,14 +1,5 @@
 import type { Dashboard, MetricRef } from '../api/types'
-
-const dimsKey = (dims: MetricRef['dimensions']): string =>
-  Object.entries(dims ?? {})
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`)
-    .join(',')
-
-/** Two refs point at the same metric when everything that identifies it matches (dimension order does not matter). */
-export const refKey = (r: MetricRef): string =>
-  [r.connectionId, r.service, r.metric, r.stat, r.region ?? '', dimsKey(r.dimensions)].join('|')
+import { refKey } from './metrics'
 
 /** The metrics pinned to the dashboard, in the order they were pinned. */
 export const pinnedRefs = (d: Dashboard): MetricRef[] =>

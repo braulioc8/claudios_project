@@ -1,22 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Dashboard, MetricRef } from '../api/types'
-import { isPinned, pinMetric, pinnedRefs, refKey, togglePin, unpinMetric } from './pins'
+import { refKey } from './metrics'
+import { isPinned, pinMetric, pinnedRefs, togglePin, unpinMetric } from './pins'
 
 const ref = (metric: string, dimensions: Record<string, string> = { FunctionName: 'f' }): MetricRef => ({
   connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric, dimensions, stat: 'Sum', region: 'us-east-2',
 })
 const empty: Dashboard = { widgets: [] }
-
-describe('refKey', () => {
-  it('ignores the order of the dimensions', () => {
-    expect(refKey(ref('Errors', { A: '1', B: '2' }))).toBe(refKey(ref('Errors', { B: '2', A: '1' })))
-  })
-  it('tells apart metrics that differ in anything that identifies them', () => {
-    expect(refKey(ref('Errors'))).not.toBe(refKey(ref('Invocations')))
-    expect(refKey(ref('Errors', { FunctionName: 'a' }))).not.toBe(refKey(ref('Errors', { FunctionName: 'b' })))
-    expect(refKey({ ...ref('Errors'), stat: 'Average' })).not.toBe(refKey(ref('Errors')))
-  })
-})
 
 describe('pinMetric / unpinMetric', () => {
   it('pins a metric as a widget with its title and ref, without changing the original', () => {

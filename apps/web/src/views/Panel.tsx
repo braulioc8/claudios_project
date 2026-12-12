@@ -3,7 +3,8 @@ import { api } from '../api/client'
 import type { Dashboard, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { clock, firingRuleIds, monthRange, relativeTime, usd, worstOrigin } from '../lib/format'
-import { pinnedRefs, refKey } from '../lib/pins'
+import { seriesFor } from '../lib/metrics'
+import { pinnedRefs } from '../lib/pins'
 import { usePins } from '../lib/usePins'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
@@ -154,7 +155,7 @@ function Fijadas({ dashboard, series }: { dashboard: Dashboard; series: Series[]
         <div className="metrics">
           {widgets.map((w) => {
             const ref = w.refs![0]
-            const s = series.find((x) => refKey(x.ref) === refKey(ref))
+            const s = seriesFor(series, ref)
             const last = s?.points[s.points.length - 1]
             return (
               <section className="card" key={w.id} aria-label={w.title}>
