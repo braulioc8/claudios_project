@@ -4,6 +4,7 @@ import type { Connection, Provider } from '../api/types'
 import { CONNECTABLE } from '../config'
 import { useData } from '../lib/useData'
 import { relativeTime } from '../lib/format'
+import { safeRedirectUrl } from '../lib/safeUrl'
 import { Async } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
 import { Chip } from '../ui/Badges'
@@ -28,7 +29,11 @@ export function Conectar() {
     try {
       const start = await api.startConnection(p)
       if (api.mode === 'demo') setNotice(`Modo demostración: aquí se abriría la autorización de ${providerName(p)} (${start.kind === 'oauth' ? 'OAuth' : 'CloudFormation'}).`)
-      else window.location.assign(start.url)
+      else {
+        const target = safeRedirectUrl(start.url)
+        if (!target) throw new Error('La API devolvió una dirección de conexión que no es segura (https). No la abrimos.')
+        window.location.assign(target)
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'No pudimos iniciar la conexión.')
     } finally {
