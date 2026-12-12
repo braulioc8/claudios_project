@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Dashboard, MetricDescriptor, Series } from '../api/types'
 import { useData } from '../lib/useData'
+import { pickMetrics, refKey, seriesFor } from '../lib/metrics'
 import { relativeTime, usd } from '../lib/format'
 import { isPinned } from '../lib/pins'
 import { usePins } from '../lib/usePins'
@@ -17,7 +18,7 @@ export function Servicio() {
   const state = useData(async () => {
     const service = (await api.services()).find((s) => s.id === serviceId)
     if (!service) return { service: undefined, metrics: [], series: [] as Series[], dashboard: undefined }
-    const metrics = (await api.serviceMetrics(service)).filter((m) => m.curated).slice(0, 6)
+    const metrics = pickMetrics(await api.serviceMetrics(service))   // curated first; generic ones when the catalog has none
     const to = new Date()
     const from = new Date(to.getTime() - 3 * 3600 * 1000)
     const series = metrics.length ? await api.queryMetrics({ refs: metrics.map((m) => m.ref), from: from.toISOString(), to: to.toISOString(), periodSeconds: 300 }) : []
@@ -42,7 +43,7 @@ export function Servicio() {
               actions={<><HealthChip health={service.health} /><Prov p={service.provenance} /></>}
             />
             <p className="muted"><Link to="/">← Panel</Link> · Gasto del mes: <strong className="num">{service.monthToDateCostUsd !== undefined ? usd(service.monthToDateCostUsd) : 'sin dato'}</strong> · datos obtenidos {relativeTime(service.provenance.fetchedAt)}</p>
-            {metrics.length === 0 ? <Empty>Este servicio aún no tiene métricas destacadas.</Empty> : (
+            {metrics.length === 0 ? <Empty>Este servicio aún no expone métricas.</Empty> : (
               <MetricCards serviceName={service.name} metrics={metrics} series={series} dashboard={dashboard} />
             )}
           </>
@@ -59,10 +60,10 @@ function MetricCards({ serviceName, metrics, series, dashboard }: { serviceName:
       {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
       <div className="metrics">
         {metrics.map((m) => {
-          const s = series.find((x) => x.ref.service === m.ref.service && x.ref.metric === m.ref.metric)
+          const s = seriesFor(series, m.ref)
           const last = s?.points[s.points.length - 1]
           return (
-            <section className="card" key={`${m.ref.metric}-${m.ref.stat}`} aria-label={m.label}>
+            <section className="card" key={refKey(m.ref)} aria-label={m.label}>
               <div className="kpi-head"><h2>{m.label}</h2>{s && <Prov p={s.provenance} />}</div>
               {m.description && <p className="muted small">{m.description}</p>}
               {last && <p className="kpi-value">{last.v} <span className="muted small">{m.unit}</span></p>}
