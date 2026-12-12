@@ -62,4 +62,5 @@ equipo los tenga, se agregan aquí con su fuente. La decisión del jurado (desig
 
 ## Cómo nos medimos contra esto
 Antes de cerrar el hito `v0.1.0`, alguien recorre esta lista: README completo, demo en línea funcionando, video de 5
-minutos o menos que explica cada servicio de AWS usado, y nada sensible en el repositorio ni en el video.
+minutos o menos que explica cada servicio de AWS usado, la tabla "Cómo usamos AWS" del README con solo los servicios
+que la demo desplegada usa de verdad, y nada sensible en el repositorio ni en el video.

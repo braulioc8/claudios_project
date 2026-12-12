@@ -4,6 +4,24 @@ Una sola forma de trabajar para personas y agentes de IA de cualquier proveedor.
 paralelo y que todo converja en un solo producto. Las versiones y los nombres de rama están en
 [`docs/process/versionado.md`](docs/process/versionado.md).
 
+## 0. Arranque (una sola vez, al fusionar los fundamentos en `main`)
+
+Lo hace el integrador (rol Plataforma) en este orden, y marca cada paso en el PR de fundamentos. Hasta que esté
+hecho, nadie puede crear ramas de tarea: el resto de este documento lo supone.
+
+1. Etiquetar el commit de merge como la versión base y subir la etiqueta:
+   `git fetch origin && git tag v0.0.0 origin/main && git push origin v0.0.0`.
+2. Crear la rama del hito desde esa etiqueta: `git push origin "v0.0.0^{commit}:refs/heads/v0.0.0/toward-v0.1.0"`.
+3. Crear las etiquetas: `python scripts/sync_labels.py` (con `--prune` solo si el equipo acepta borrar las que GitHub
+   trae por defecto).
+4. Abrir como issues las investigaciones y tareas de `docs/PLAN.md` §5, cada una con sus etiquetas.
+5. Pedir a quien administra el repositorio (Braulio) estos ajustes de GitHub (Settings):
+   - **General → Pull Requests:** permitir "Squash merging" y "Merge commits"; activar "Automatically delete head
+     branches" (refuerza la limpieza automática).
+   - **Rules → Rulesets** para `main` y `v*/toward-*`: exigir PR, exigir los checks `PR follows CONTRIBUTING.md` y
+     `Fixtures match the contract`, y bloquear force-push y borrado.
+6. Cerrar el PR #1 sin fusionar, con el acuerdo de Braulio (decisión 0005).
+
 ## 1. El ciclo de una tarea
 
 ```
@@ -18,6 +36,9 @@ issue (abierto) -> TOMO (asignado, rama, worktree) -> commits -> PR a la rama de
 - Un issue es una pieza que una persona termina sola y que se puede revisar sola. Si es más grande, divídelo y
   enlaza las partes (`Parte de #N`).
 - Etiquetas: un `tipo:`, al menos un `area:`, y `prioridad:` cuando se conozca (ver §2). Las plantillas ponen el tipo.
+- Un agente que abre issues por línea de comandos o API no recibe las etiquetas de la plantilla: las pasa él
+  (`gh issue create --title "..." --body "..." --label "tipo: tarea" --label "area: tablero"`) y sigue la estructura
+  de la plantilla en el cuerpo.
 
 ### 1.2 Tomar un issue
 1. Asígnatelo y comenta `TOMO`, con la rama y los archivos o carpetas que vas a tocar.

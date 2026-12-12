@@ -12,6 +12,8 @@ VERBS = "add|redo|rework|polish|fix|cut|research|docs"
 MILESTONE = re.compile(rf"^{VERSION}/toward-{VERSION}$")
 TASK = re.compile(rf"^{VERSION}/(\d+-)?({VERBS})-[a-z0-9]+(-[a-z0-9]+)*$")
 RELEASE_FIX = re.compile(rf"^{VERSION}-\d+-fix-[a-z0-9]+(-[a-z0-9]+)*$")
+# The one task branch allowed into main: the repository's foundations (CONTRIBUTING.md section 0).
+BOOTSTRAP = "v0.0.0/add-foundations"
 ISSUE_REF = re.compile(r"\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\s+#\d+", re.IGNORECASE)
 
 head = os.environ.get("HEAD_REF", "")
@@ -27,7 +29,7 @@ if MILESTONE.match(head):
 else:
     if TASK.match(head):
         short = head.split("/", 1)[1]
-        if MILESTONE.match(base) is None and base != "main":
+        if MILESTONE.match(base) is None and not (head == BOOTSTRAP and base == "main"):
             problems.append(f"A task branch merges into the milestone branch (*/toward-*), not into '{base}'.")
     elif RELEASE_FIX.match(head):
         short = head
