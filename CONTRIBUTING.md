@@ -65,8 +65,9 @@ issue (abierto) -> TOMO (asignado, rama, worktree) -> commits -> PR a la rama de
 ### 1.4 Abrir el PR
 - Destino: la rama del hito, `v0.0.0/toward-v0.1.0`. Solo la rama del hito abre PR hacia `main`.
 - Título en español, claro: qué gana el usuario o el equipo.
-- En la descripción, `Closes #N` por cada issue que el PR termina, y `Refs #N` para los que solo toca. La plantilla
-  del PR guía el resto.
+- En la descripción, `Closes #N` por cada issue que el PR termina, y `Refs #N` para los que solo toca. Un cambio
+  pequeño que no merece issue (una errata, un ajuste de documentación) puede ir sin él: escribe en la descripción
+  `Sin issue:` y la razón. La plantilla del PR guía el resto.
 - Incluye tu nota de cambio, `changes/<rama-sin-el-prefijo-de-version>.md`: qué gana el usuario, en una o dos frases.
 - Antes de abrirlo, corre las pruebas y la compilación de lo que tocaste, y `python contract/validate.py` si tocaste
   `contract/`. Los checks del PR repiten parte de esto, y un PR en rojo no se fusiona.
@@ -110,9 +111,13 @@ El estado "en curso" no es etiqueta: es un issue asignado con su `TOMO`. "En rev
 
 ## 3. Roles y trabajo variado
 
-Los roles de [`docs/PLAN.md`](docs/PLAN.md) dicen quién es dueño de cada carpeta y quién responde por cada parte del
-producto. No limitan lo que cada uno puede tomar: cualquiera toma cualquier issue libre (investigaciones,
-documentación, demo, un bug de otra área) y avisa en el issue al dueño de los archivos que toque.
+Los roles de [`docs/PLAN.md`](docs/PLAN.md) §4 dicen quién responde por cada parte del producto y a quién avisar si
+tocas sus carpetas. Son una guía para coordinarnos, no permisos:
+- Cualquiera toma cualquier issue libre (investigaciones, documentación, demo, un bug de otra área) y avisa en el
+  issue a quien responde por los archivos que toque.
+- **Cambiar de rol, compartirlo o sumar uno:** se dice en el chat del equipo o en un issue y se actualiza la tabla de
+  `docs/PLAN.md` §4 en un PR pequeño (`Sin issue:` vale). No hace falta nada más.
+- Si alguien deja una tarea, comenta `AVANCE` con el estado y se desasigna: queda libre para cualquiera.
 
 ## 4. Investigaciones
 
@@ -131,3 +136,16 @@ README). Lo decidido no se vuelve a discutir sin un dato nuevo.
 El repositorio es público. Ninguna llave, token, contraseña ni ID de cuenta real entra en código, commits, issues,
 PR ni capturas. Los secretos viven en tu `.env` local (ignorado; forma en `.env.example`) o en AWS Secrets Manager.
 `private/` es local y nunca se sube.
+
+## 7. Cambiar este ecosistema
+
+Las reglas, plantillas, etiquetas y checks existen para que avancemos rápido sin chocar. Si alguno estorba, se cambia;
+no se rodea en silencio.
+- **Cualquier regla o plantilla** (este archivo, `AGENTS.md`, `docs/process/`, `.github/`): un PR con el cambio y su
+  razón, etiquetado `area: plataforma`. Si afecta a todos, se avisa en el chat del equipo.
+- **Una etiqueta nueva:** se agrega a `.github/labels.yml` y se corre `python scripts/sync_labels.py`.
+- **Un área o rol nuevo:** una fila en la tabla de roles y la de carpetas de `docs/PLAN.md`, su etiqueta `area:` y, si
+  tiene carpeta propia, un `README.md` en ella.
+- **Un check que no sirve o falla sin razón:** se corrige su script en `scripts/` o se quita del workflow. Un check en
+  rojo nunca se ignora: o se arregla el trabajo, o se arregla el check.
+- **Una decisión que ya no sirve:** una nueva en `docs/decisions/` que la reemplace, con el dato que cambió.

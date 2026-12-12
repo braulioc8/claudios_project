@@ -88,13 +88,13 @@ Cada carpeta de código tiene un `README.md` con lo que va ahí.
 
 | Rol | Persona | Responde por |
 |---|---|---|
-| **Tablero** | Daniel | Todas las pantallas, contra las fixtures y luego contra la API real |
-| **Conexiones** | Braulio | Conectar AWS, Supabase y Firebase; descubrir servicios; métricas, costos y registros normalizados |
-| **Alertas** | por definir | Reglas, evaluador cada minuto, correos, simulador de incidentes, registros con datos sensibles ocultos |
-| **Plataforma e IA** | por definir | Infraestructura, API, login, despliegue, asistente, README y video; integra los PR en la rama del hito |
+| **Tablero** | @danielife05 | Todas las pantallas, contra las fixtures y luego contra la API real |
+| **Conexiones** | @braulioc8 | Conectar AWS, Supabase y Firebase; descubrir servicios; métricas, costos y registros normalizados |
+| **Alertas** | @sebastiax-dev (propuesto) | Reglas, evaluador cada minuto, correos, simulador de incidentes, registros con datos sensibles ocultos |
+| **Plataforma e IA** | @alexanderkholodov1 | Infraestructura, API, login, despliegue, asistente, README y video; integra los PR en la rama del hito |
 
-Un rol dice quién es dueño de cada carpeta y quién responde por esa parte. No limita lo que cada uno toma: las
-investigaciones, la documentación, la demo y los bugs son de quien los tome (`CONTRIBUTING.md` §3).
+Un rol dice quién responde por una parte y a quién avisar si tocas sus carpetas. No limita lo que cada uno toma, y
+cambiar o compartir un rol es un cambio de una línea en esta tabla (`CONTRIBUTING.md` §3 y §7).
 
 ## 5. Trabajo inicial
 

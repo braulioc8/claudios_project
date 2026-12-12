@@ -15,6 +15,7 @@ RELEASE_FIX = re.compile(rf"^{VERSION}-\d+-fix-[a-z0-9]+(-[a-z0-9]+)*$")
 # The one task branch allowed into main: the repository's foundations (CONTRIBUTING.md section 0).
 BOOTSTRAP = "v0.0.0/add-foundations"
 ISSUE_REF = re.compile(r"\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\s+#\d+", re.IGNORECASE)
+NO_ISSUE = re.compile(r"^\s*sin issue:\s*\S", re.IGNORECASE | re.MULTILINE)
 
 head = os.environ.get("HEAD_REF", "")
 base = os.environ.get("BASE_REF", "")
@@ -41,8 +42,8 @@ else:
             f"Branch name '{head}' does not follow docs/process/versionado.md: "
             "<origin>/<issue>-<verb>-<part>, for example v0.0.0/12-add-aws-discovery."
         )
-    if not ISSUE_REF.search(body):
-        problems.append("The description must link its issue: 'Closes #N' (or 'Refs #N').")
+    if not ISSUE_REF.search(body) and not NO_ISSUE.search(body):
+        problems.append("The description must link its issue ('Closes #N' or 'Refs #N'), or say 'Sin issue: <why>'.")
     if short and f"changes/{short}.md" not in changed:
         problems.append(f"Add the change note changes/{short}.md (what the user gains, one or two sentences).")
 

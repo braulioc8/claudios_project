@@ -2,6 +2,7 @@
 <!-- Qué gana el usuario o el equipo, en una o dos frases. -->
 
 Closes #
+<!-- Sin issue, solo para cambios pequeños: borra la línea de arriba y escribe "Sin issue: <razón>". -->
 
 ## Cómo lo probé
 <!-- Lo que corriste y viste funcionar: comandos, pantallas, resultados. Quien revise lo va a repetir. -->

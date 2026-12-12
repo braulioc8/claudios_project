@@ -55,7 +55,8 @@ No cargues lo que tu tarea no necesita: tu contexto vale más para el trabajo.
 - **Idiomas.** Documentos, issues y PR en español. Código, nombres y commits en inglés.
 
 ## Criterio
-Somos un equipo pequeño con un plazo fijo: prefiere lo simple que funciona de punta a punta a lo grande a medias.
+El proceso sirve al trabajo: si una regla, plantilla o check estorba, propón cambiarlo (`CONTRIBUTING.md` §7) en
+lugar de rodearlo. Somos un equipo pequeño con un plazo fijo: prefiere lo simple que funciona de punta a punta a lo grande a medias.
 Una herramienta pequeña que resuelve bien un problema vale más que una grande que intenta hacerlo todo. Si ves una
 idea mejor que el plan, ábrela como issue `tipo: idea` con tus razones; si ves un riesgo para la entrega, dilo en el
 issue de inmediato. Compara con `docs/knowledge/competencia.md` cualquier decisión que afecte lo que se entrega.
