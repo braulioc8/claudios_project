@@ -119,8 +119,9 @@ def assume_role(*, client: StsClient, role_arn: str, external_id: str) -> Mappin
         else:
             category = "unavailable"
         raise AwsConnectionError(category) from None
-    credentials = response["Credentials"]
-    if not all(credentials.get(key) for key in ("AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration")):
+    credentials = response.get("Credentials") if isinstance(response, Mapping) else None
+    if not isinstance(credentials, Mapping) or not all(
+            credentials.get(key) for key in ("AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration")):
         raise ValueError("STS returned incomplete credentials")
     return credentials
 
@@ -138,8 +139,10 @@ def register_connection(*, workspace: str, request: Mapping[str, Any], store: Co
         raise ValueError("invalid connection request")
     name = request.get("name", "AWS")
     regions = request.get("regions", ["us-east-2"])
-    if not isinstance(name, str) or not isinstance(regions, list) or not regions or not all(isinstance(r, str) and _REGION.fullmatch(r) and not r.startswith(("cn-", "us-gov-")) for r in regions):
+    if not isinstance(name, str) or not name.strip() or not isinstance(regions, list) or not regions or not all(isinstance(r, str) and _REGION.fullmatch(r) and not r.startswith(("cn-", "us-gov-")) for r in regions):
         raise ValueError("invalid connection name or regions")
+    name = name.strip()
+    regions = list(dict.fromkeys(regions))
     existing = store.resolve(workspace, external_id, role_arn)
     if existing is not None:
         if existing.get("name") != name or existing.get("regions") != regions:

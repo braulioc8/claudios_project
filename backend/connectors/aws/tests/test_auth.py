@@ -110,6 +110,29 @@ class AwsConnectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             register_connection(workspace="workspace-a", request={"roleArn": ROLE, "externalId": pending["externalId"], "name": "changed"}, store=self.store, client=self.sts, connection_id="connection-1")
 
+    def test_register_normalizes_name_and_deduplicates_regions_for_retries(self):
+        pending = self.start()
+        request = {"roleArn": ROLE, "externalId": pending["externalId"],
+                   "name": "  Demo AWS  ", "regions": ["us-east-2", "eu-west-1", "us-east-2"]}
+        connection = register_connection(workspace="workspace-a", request=request, store=self.store,
+                                         client=self.sts, connection_id="connection-1")
+        self.assertEqual(connection["name"], "Demo AWS")
+        self.assertEqual(connection["regions"], ["us-east-2", "eu-west-1"])
+        self.assertEqual(request["regions"], ["us-east-2", "eu-west-1", "us-east-2"])
+        retry = dict(request, name="Demo AWS", regions=["us-east-2", "eu-west-1"])
+        self.assertEqual(register_connection(workspace="workspace-a", request=retry, store=self.store,
+                                             client=self.sts, connection_id="connection-1"), connection)
+        self.sts.assume_role.assert_called_once()
+
+    def test_whitespace_name_rejected_before_sts(self):
+        pending = self.start()
+        with self.assertRaisesRegex(ValueError, "invalid connection name or regions"):
+            register_connection(workspace="workspace-a", request={"roleArn": ROLE,
+                                "externalId": pending["externalId"], "name": "  \t "},
+                                store=self.store, client=self.sts, connection_id="connection-1")
+        self.assertIn(("workspace-a", pending["externalId"]), self.store.pending)
+        self.sts.assume_role.assert_not_called()
+
     def test_expired_pending_and_bad_inputs_do_not_call_sts(self):
         pending = self.start()
         self.store.pending.remove(("workspace-a", pending["externalId"]))
@@ -150,6 +173,14 @@ class AwsConnectionTests(unittest.TestCase):
         self.sts.assume_role.return_value = {"Credentials": {"AccessKeyId": "only"}}
         with self.assertRaises(ValueError):
             assume_role(client=self.sts, role_arn=ROLE, external_id="x" * 32)
+
+    def test_malformed_sts_credentials_raise_value_error(self):
+        for response in ({}, {"Credentials": None}, {"Credentials": []},
+                         {"Credentials": "invalid"}, []):
+            with self.subTest(response=response):
+                self.sts.assume_role.return_value = response
+                with self.assertRaisesRegex(ValueError, "STS returned incomplete credentials"):
+                    assume_role(client=self.sts, role_arn=ROLE, external_id="x" * 32)
 
 
 if __name__ == "__main__":
