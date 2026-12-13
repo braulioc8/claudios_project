@@ -25,3 +25,23 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
 Los permisos de cada Lambda son los mínimos que necesita. Borra tu pila cuando ya no la uses
 (`sam delete --stack-name claudios-<tu-nombre>`) para no generar costos.
+
+## Sin gastar dinero
+
+Despliega solo en una cuenta de AWS con el **plan Free**: según AWS no genera cobros mientras no se pase al plan Paid ni
+se activen servicios de pago; el uso se descuenta de los créditos. Compruébalo antes de desplegar; `accountPlanType`
+debe decir `FREE`:
+
+```bash
+aws freetier get-account-plan-state --region us-east-1
+```
+
+- Si se acaban los créditos, AWS suspende la cuenta: conviene revisar el saldo antes de la demo.
+- No unas esa cuenta a AWS Organizations: la pasa sola al plan Paid.
+- En una cuenta Paid no todo es gratis: `GetMetricData` y la API de Cost Explorer (USD 0.01 por consulta) se cobran
+  siempre.
+
+Fuentes: [planes](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html),
+[preguntas frecuentes](https://aws.amazon.com/free/free-tier-faqs/),
+[CloudWatch](https://aws.amazon.com/cloudwatch/pricing/) y
+[Cost Explorer](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/), leídas el 13-12-2026.
