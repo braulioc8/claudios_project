@@ -33,7 +33,11 @@ Notas del catálogo (`backend/catalog/`):
 
 ## Conector Supabase
 
-`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (`projects:read` y `analytics:read`, sin usar el endpoint directo con `service_role`), parseo Prometheus para métricas (`query` con un único scrape por proyecto), lectura de logs redactados (ventana máxima de 24 horas) y costos marcados como `estimated`.
+`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (`projects:read` y `analytics:read`, sin usar el endpoint directo con `service_role`), `state` de un solo uso, validación estricta de `redirect_uri`, persistencia/verificación de `scope` y `project_refs` concedidos y renovación con `refresh_access_token()`. Nota: el acceso granular por proyecto (*scoped access*) figura en *public alpha* (8-dic-2026) y requiere verificar scopes (`analytics:read` vs `analytics_logs_read`) al probar la OAuth App real.
+
+- **Métricas (`query`):** el endpoint Prometheus devuelve una captura puntual (sin rango histórico `from`/`to`), por lo que cada serie devuelve un único punto fechado con `fetchedAt` y hace como máximo 1 scrape por proyecto (límite de 10 req/min); además, Metrics no está incluido en Free (verificado con errores `402`/`403`).
+- **Logs (`logs`):** usa SQL fijo y acotado (`LIMIT 500`) con ventana máxima de 24 horas, verifica el campo `error` dentro de respuestas HTTP 200 y redacta secretos/correos.
+- **Costos (`costs`):** devuelve `[]` por defecto si no se configura tarifa verificada de plan; si se configura `plan_monthly_usd`, emite la tarifa base marcada como `estimated` (sin incluir excedentes por uso).
 
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v

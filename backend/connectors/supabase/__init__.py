@@ -7,6 +7,7 @@ from backend.connectors.supabase.auth import (
     SupabaseAuthError,
     SupabaseOAuthConfig,
     handle_callback,
+    refresh_access_token,
     start_connect,
 )
 from backend.connectors.supabase.connector import (
@@ -33,5 +34,6 @@ __all__ = [
     "logs",
     "parse_prometheus_text",
     "query",
+    "refresh_access_token",
     "start_connect",
 ]

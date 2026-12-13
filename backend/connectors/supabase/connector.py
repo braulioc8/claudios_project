@@ -7,7 +7,7 @@ import importlib
 import json
 import math
 import re
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from backend.connectors.supabase.auth import HttpClient, SUPABASE_PROJECTS_URL
 
@@ -99,6 +99,22 @@ _CURATED_METRICS: dict[str, list[dict[str, Any]]] = {
 _ERROR_LOG_RE = re.compile(r"\b(?:error|fatal|exception|critical|5\d{2})\b", re.IGNORECASE)
 _WARN_LOG_RE = re.compile(r"\b(?:warn|warning|429|timeout|4\d{2})\b", re.IGNORECASE)
 
+_FIXED_LOGS_SQL_DATABASE = (
+    "select timestamp, event_message, id, 'postgres_logs' as source "
+    "from postgres_logs order by timestamp desc limit 500"
+)
+_FIXED_LOGS_SQL_API = (
+    "select timestamp, event_message, id, 'edge_logs' as source "
+    "from edge_logs order by timestamp desc limit 500"
+)
+_FIXED_LOGS_SQL_ALL = (
+    "select timestamp, event_message, id, source from ("
+    "select timestamp, event_message, id, 'postgres_logs' as source from postgres_logs "
+    "union all "
+    "select timestamp, event_message, id, 'edge_logs' as source from edge_logs"
+    ") order by timestamp desc limit 500"
+)
+
 
 class SupabaseApiError(RuntimeError):
     """Sanitized error from Supabase Management API."""
@@ -148,6 +164,17 @@ def _validate_connection(connection: Mapping[str, Any]) -> tuple[str, str]:
     if not isinstance(project_ref, str) or not project_ref:
         raise ValueError("connection.externalAccountId (Supabase project ref) is required")
     return conn_id, project_ref
+
+
+def _validate_project_grant(
+    project_ref: str,
+    allowed_project_refs: Sequence[str] | None,
+) -> None:
+    if allowed_project_refs is not None and project_ref not in allowed_project_refs:
+        raise SupabaseApiError(
+            "project_not_granted",
+            "Supabase project is outside granted OAuth project_refs",
+        )
 
 
 def _map_project_health(status: Any) -> str:
@@ -269,10 +296,12 @@ def discover(
     *,
     access_token: str,
     http_client: HttpClient,
+    allowed_project_refs: Sequence[str] | None = None,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Discover active Supabase services for a connected project."""
     conn_id, project_ref = _validate_connection(connection)
+    _validate_project_grant(project_ref, allowed_project_refs)
     fetched_at = _iso(_utc_moment(now))
     _, body = _api_get(http_client, SUPABASE_PROJECTS_URL, access_token)
     try:
@@ -320,6 +349,7 @@ def list_service_metrics(
     *,
     access_token: str,
     http_client: HttpClient,
+    allowed_project_refs: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Scrape Supabase Prometheus endpoint and return curated + generic MetricDescriptors."""
     conn_id, project_ref = _validate_connection(connection)
@@ -329,6 +359,7 @@ def list_service_metrics(
     service_key = service_id[len(prefix):]
     if service_key not in ("supabase/database", "supabase/api"):
         raise ValueError("invalid Supabase service_id")
+    _validate_project_grant(project_ref, allowed_project_refs)
 
     url = f"{SUPABASE_MANAGEMENT_BASE}/projects/{project_ref}/analytics/endpoints/metrics"
     _, body = _api_get(http_client, url, access_token)
@@ -366,10 +397,16 @@ def query(
     connections: Mapping[str, Mapping[str, Any]],
     token_provider: Callable[[Mapping[str, Any]], str],
     http_client: HttpClient,
+    allowed_project_refs_by_connection: Mapping[str, Sequence[str] | None] | None = None,
     period_seconds: int = 300,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Query Supabase Prometheus metrics (one scrape per connection) normalized to Series[]."""
+    """Query Supabase Prometheus metrics (single snapshot per project) normalized to Series[].
+
+    Supabase's Prometheus endpoint returns a point-in-time scrape with no from/to range,
+    so each series contains one current sample timestamped with fetchedAt and scrapes
+    each project at most once per call to respect the 10 req/min limit.
+    """
     if not isinstance(refs, list) or not 1 <= len(refs) <= 20:
         raise ValueError("query requires 1 to 20 metric refs")
     if isinstance(period_seconds, bool) or not isinstance(period_seconds, int) or period_seconds < 60:
@@ -381,7 +418,7 @@ def query(
 
     moment = _utc_moment(now)
     fetched_at = _iso(moment)
-    point_ts = _iso(min(to_utc, moment))
+    point_ts = fetched_at
 
     # Scrape each project at most once per query() call to respect Supabase's 10 req/min limit.
     scrapes: dict[str, list[dict[str, Any]]] = {}
@@ -394,6 +431,14 @@ def query(
         if conn_id not in scrapes:
             connection = connections[conn_id]
             _, project_ref = _validate_connection(connection)
+            if (
+                allowed_project_refs_by_connection is not None
+                and conn_id in allowed_project_refs_by_connection
+            ):
+                _validate_project_grant(
+                    project_ref,
+                    allowed_project_refs_by_connection[conn_id],
+                )
             token = token_provider(connection)
             url = f"{SUPABASE_MANAGEMENT_BASE}/projects/{project_ref}/analytics/endpoints/metrics"
             _, body = _api_get(http_client, url, token)
@@ -458,14 +503,22 @@ def _log_level(row: Mapping[str, Any], message: str) -> str:
 
 def _parse_log_timestamp(raw_ts: Any) -> tuple[int, str]:
     if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool):
+        if not math.isfinite(raw_ts):
+            raise SupabaseApiError("unavailable", "Supabase log entry had invalid timestamp")
         # Supabase logs often use microseconds or milliseconds since epoch.
         seconds = raw_ts / 1_000_000 if raw_ts > 10_000_000_000_000 else (
             raw_ts / 1_000 if raw_ts > 10_000_000_000 else raw_ts
         )
-        dt = datetime.fromtimestamp(seconds, tz=timezone.utc)
+        try:
+            dt = datetime.fromtimestamp(seconds, tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            raise SupabaseApiError("unavailable", "Supabase log entry had invalid timestamp") from None
         return int(seconds * 1000), _iso(dt)
     if isinstance(raw_ts, str) and raw_ts:
-        dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        try:
+            dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        except ValueError:
+            raise SupabaseApiError("unavailable", "Supabase log entry had invalid timestamp") from None
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         dt_utc = dt.astimezone(timezone.utc)
@@ -478,6 +531,7 @@ def logs(
     *,
     access_token: str,
     http_client: HttpClient,
+    allowed_project_refs: Sequence[str] | None = None,
     service: str | None = None,
     level: str | None = None,
     limit: int = 50,
@@ -486,17 +540,25 @@ def logs(
 ) -> list[dict[str, Any]]:
     """Read recent redacted LogEntries from Supabase Management API (max 24h window)."""
     conn_id, project_ref = _validate_connection(connection)
+    if service is not None and service not in ("supabase/database", "supabase/api"):
+        raise ValueError("service must be supabase/database or supabase/api")
     if level is not None and level not in ("error", "warn", "info"):
         raise ValueError("level must be error, warn or info")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
     if isinstance(lookback_minutes, bool) or not isinstance(lookback_minutes, int) or not 1 <= lookback_minutes <= 1440:
         raise ValueError("lookback_minutes must be between 1 and 1440 (24h Supabase limit)")
+    _validate_project_grant(project_ref, allowed_project_refs)
 
     moment = _utc_moment(now)
     fetched_at = _iso(moment)
     start_iso = _iso(moment - timedelta(minutes=lookback_minutes))
 
+    fixed_sql = (
+        _FIXED_LOGS_SQL_DATABASE
+        if service == "supabase/database"
+        else (_FIXED_LOGS_SQL_API if service == "supabase/api" else _FIXED_LOGS_SQL_ALL)
+    )
     url = f"{SUPABASE_MANAGEMENT_BASE}/projects/{project_ref}/analytics/endpoints/logs"
     _, body = _api_get(
         http_client,
@@ -505,6 +567,7 @@ def logs(
         params={
             "iso_timestamp_start": start_iso,
             "iso_timestamp_end": fetched_at,
+            "sql": fixed_sql,
         },
     )
     try:
@@ -568,17 +631,29 @@ def costs(
     from_date: date | str,
     to_date: date | str,
     *,
-    plan_monthly_usd: float = 0.0,
+    plan_monthly_usd: float | None = None,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Return estimated CostItem[] for a Supabase project plan (never marked 'real')."""
+    """Return estimated CostItem[] when a verified plan rate is supplied, else [].
+
+    Supabase's Management API does not expose a public billing breakdown endpoint, so
+    costs() returns [] by default and emits an 'estimated' base-plan entry (excluding
+    usage overages) only when plan_monthly_usd is explicitly configured.
+    """
     conn_id, _ = _validate_connection(connection)
     from_d = _parse_date(from_date, "from_date")
     to_d = _parse_date(to_date, "to_date")
     if from_d > to_d:
         raise ValueError("from_date must not exceed to_date")
-    if isinstance(plan_monthly_usd, bool) or not isinstance(plan_monthly_usd, (int, float)) or plan_monthly_usd < 0:
-        raise ValueError("plan_monthly_usd must be a non-negative number")
+    if plan_monthly_usd is None:
+        return []
+    if (
+        isinstance(plan_monthly_usd, bool)
+        or not isinstance(plan_monthly_usd, (int, float))
+        or not math.isfinite(plan_monthly_usd)
+        or plan_monthly_usd < 0
+    ):
+        raise ValueError("plan_monthly_usd must be a finite non-negative number")
 
     fetched_at = _iso(_utc_moment(now))
     return [

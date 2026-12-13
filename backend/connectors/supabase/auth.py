@@ -292,6 +292,19 @@ def _fetch_projects(access_token: str, http_client: HttpClient) -> list[dict[str
     return projects
 
 
+def _parse_project_refs(raw_refs: Any) -> list[str] | None:
+    if raw_refs is None:
+        return None
+    if not isinstance(raw_refs, list):
+        raise SupabaseAuthError("token_exchange_failed", "Supabase token response had invalid project_refs")
+    parsed: list[str] = []
+    for item in raw_refs:
+        if not isinstance(item, str) or not item:
+            raise SupabaseAuthError("token_exchange_failed", "Supabase token response had invalid project_refs")
+        parsed.append(item)
+    return parsed
+
+
 def _pick_project(projects: list[dict[str, Any]], project_ref: str | None) -> tuple[str, str]:
     if project_ref is not None:
         for proj in projects:
@@ -309,7 +322,7 @@ def _pick_project(projects: list[dict[str, Any]], project_ref: str | None) -> tu
 def handle_callback(
     *,
     workspace: str,
-    code: str,
+    code: str | None = None,
     state: str,
     config: SupabaseOAuthConfig,
     state_store: OAuthStateStore,
@@ -317,24 +330,58 @@ def handle_callback(
     http_client: HttpClient,
     connection_id: str,
     project_ref: str | None = None,
+    error: str | None = None,
+    error_description: str | None = None,
+    redirect_uri: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Complete OAuth callback, encrypt tokens in secret_store, and return Connection."""
+    """Complete OAuth callback, encrypt tokens and grant scope in secret_store, and return Connection."""
+    del error_description  # Keep auth errors sanitized without raw upstream messages.
     if not workspace or not connection_id:
         raise ValueError("authenticated workspace and connection_id are required")
-    if not isinstance(code, str) or not code or not isinstance(state, str) or not state:
-        raise ValueError("OAuth code and state are required")
+    if not isinstance(state, str) or not state:
+        raise ValueError("OAuth state is required")
     _validate_config(config)
+    if redirect_uri is not None and redirect_uri != config.redirect_uri:
+        raise SupabaseAuthError(
+            "redirect_uri_mismatch",
+            "OAuth redirect_uri does not match configured callback",
+        )
 
     code_verifier = state_store.consume_pending(workspace, state)
+    if error:
+        raise SupabaseAuthError(
+            "access_denied" if error == "access_denied" else "oauth_error",
+            "Supabase OAuth authorization was cancelled or denied",
+        )
+    if not isinstance(code, str) or not code:
+        raise ValueError("OAuth code is required")
+
     tokens = _exchange_code(
         code=code,
         code_verifier=code_verifier,
         config=config,
         http_client=http_client,
     )
+    granted_refs = _parse_project_refs(tokens.get("project_refs"))
+    if granted_refs is not None and project_ref is not None and project_ref not in granted_refs:
+        raise SupabaseAuthError(
+            "project_not_granted",
+            "Requested Supabase project is outside granted OAuth project_refs",
+        )
+
     projects = _fetch_projects(tokens["access_token"], http_client)
+    if granted_refs is not None:
+        granted_set = set(granted_refs)
+        projects = [
+            proj for proj in projects if (proj.get("id") or proj.get("ref")) in granted_set
+        ]
+        if not projects:
+            raise SupabaseAuthError("no_projects", "No accessible Supabase projects granted")
+
     selected_ref, project_name = _pick_project(projects, project_ref)
+    raw_scope = tokens.get("scope")
+    stored_scope = raw_scope if isinstance(raw_scope, str) else None
 
     secret_store.store_tokens(
         workspace,
@@ -344,7 +391,10 @@ def handle_callback(
             "refresh_token": tokens.get("refresh_token"),
             "expires_in": tokens.get("expires_in"),
             "token_type": tokens.get("token_type", "Bearer"),
+            "scope": stored_scope,
+            "project_refs": granted_refs,
             "project_ref": selected_ref,
+            "updated_at": _utc_iso(now),
         },
     )
 
@@ -356,3 +406,81 @@ def handle_callback(
         "status": "connected",
         "lastSyncAt": _utc_iso(now),
     }
+
+
+def refresh_access_token(
+    *,
+    workspace: str,
+    connection_id: str,
+    config: SupabaseOAuthConfig,
+    secret_store: TokenSecretStore,
+    http_client: HttpClient,
+    now: datetime | None = None,
+) -> str:
+    """Refresh an expired Supabase OAuth access token using the stored refresh_token."""
+    if not workspace or not connection_id:
+        raise ValueError("authenticated workspace and connection_id are required")
+    _validate_config(config)
+
+    stored = secret_store.get_tokens(workspace, connection_id)
+    stored_refresh = stored.get("refresh_token")
+    if not isinstance(stored_refresh, str) or not stored_refresh:
+        raise SupabaseAuthError("refresh_failed", "No refresh_token stored for Supabase connection")
+
+    try:
+        status, body = http_client.request(
+            "POST",
+            SUPABASE_TOKEN_URL,
+            headers={
+                "Authorization": _basic_auth_header(config.client_id, config.client_secret),
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": stored_refresh,
+            },
+        )
+    except Exception:
+        raise SupabaseAuthError("unavailable", "Supabase token endpoint unreachable") from None
+
+    if status in (400, 401):
+        raise SupabaseAuthError("unauthorized", "Supabase refresh token expired or revoked")
+    if status == 403:
+        raise SupabaseAuthError("forbidden", "Supabase denied OAuth token refresh")
+    if status == 429:
+        raise SupabaseAuthError("rate_limited", "Supabase token refresh rate limit exceeded")
+    if status != 200:
+        raise SupabaseAuthError("unavailable", f"Supabase token refresh returned HTTP {status}")
+
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise SupabaseAuthError("unavailable", "Supabase token refresh response was not valid JSON") from None
+    if not isinstance(payload, dict) or not isinstance(payload.get("access_token"), str) or not payload["access_token"]:
+        raise SupabaseAuthError("refresh_failed", "Supabase refresh response missing access_token")
+
+    refreshed_project_refs = (
+        _parse_project_refs(payload.get("project_refs"))
+        if "project_refs" in payload
+        else stored.get("project_refs")
+    )
+    raw_scope = payload.get("scope")
+    refreshed_scope = raw_scope if isinstance(raw_scope, str) else stored.get("scope")
+    new_refresh = payload.get("refresh_token")
+    stored_refresh_next = new_refresh if isinstance(new_refresh, str) and new_refresh else stored_refresh
+
+    secret_store.store_tokens(
+        workspace,
+        connection_id,
+        {
+            "access_token": payload["access_token"],
+            "refresh_token": stored_refresh_next,
+            "expires_in": payload.get("expires_in", stored.get("expires_in")),
+            "token_type": payload.get("token_type", stored.get("token_type", "Bearer")),
+            "scope": refreshed_scope,
+            "project_refs": refreshed_project_refs,
+            "project_ref": stored.get("project_ref"),
+            "updated_at": _utc_iso(now),
+        },
+    )
+    return str(payload["access_token"])
