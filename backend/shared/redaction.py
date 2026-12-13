@@ -43,7 +43,18 @@ def redact_message(message: str) -> str:
     result = _QUOTED_FIELD.sub(
         lambda match: f"{match.group('key')}{match.group('quote')}[redacted]{match.group('quote')}", result
     )
-    result = _UNQUOTED_FIELD.sub(lambda match: f"{match.group('key')}[redacted]", result)
+
+    def redact_unquoted_field(match: re.Match[str]) -> str:
+        prefix = result[:match.start("key")].rstrip()
+        value = match.group("value")
+        closing = (
+            ")" if prefix.endswith("(") and value.endswith(")") else
+            "]" if prefix.endswith("[") and value.endswith("]") else
+            ""
+        )
+        return f"{match.group('key')}[redacted]{closing}"
+
+    result = _UNQUOTED_FIELD.sub(redact_unquoted_field, result)
     result = _AWS_KEY.sub("[redacted]", result)
     result = _KNOWN_TOKEN.sub("[redacted]", result)
     result = _JWT.sub("[redacted]", result)

@@ -52,6 +52,13 @@ class RedactionTests(unittest.TestCase):
         self.assertNotIn("hidden-aws-secret", redacted)
         self.assertNotIn("short-token", redacted)
 
+    def test_unquoted_secrets_preserve_closing_delimiters(self):
+        self.assertEqual("(apikey=[redacted])", redact_message("(apikey=secret)"))
+        self.assertEqual("[api_key=[redacted]]", redact_message("[api_key=secret]"))
+        self.assertEqual("token=[redacted]", redact_message("token=prefix)secret"))
+        self.assertEqual("token=[redacted]", redact_message("token=[redacted]secret"))
+        self.assertEqual("token=[redacted]", redact_message("token=[redacted]"))
+
 
 if __name__ == "__main__":
     unittest.main()
