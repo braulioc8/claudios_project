@@ -36,3 +36,16 @@ ningún proveedor debe registrar secretos deliberadamente.
 
 Pruebas sin cuenta AWS: `python -m unittest discover -s backend/shared/tests -v`
 y `python -m unittest discover -s backend/connectors/aws/tests -v`.
+## Instalar y probar
+
+Requiere Python 3.12 (`pytest`, `pyyaml` y `jsonschema` para validar contra `contract/openapi.yaml`):
+
+```bash
+pip install pytest pyyaml jsonschema
+PYTHONPATH=. pytest backend/catalog/tests -v
+```
+
+Notas del catálogo (`backend/catalog/`):
+- Los `suggestedAlert` son valores sugeridos iniciales a cruzar con la investigación `#5`.
+- `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
+- `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
