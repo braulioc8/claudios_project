@@ -409,8 +409,10 @@ def query(
     """Query Supabase Prometheus metrics (single snapshot per project) normalized to Series[].
 
     Supabase's Prometheus endpoint returns a point-in-time scrape with no from/to range,
-    so each series contains one current sample timestamped with fetchedAt and scrapes
-    each project at most once per call to respect the 10 req/min limit.
+    so each series emits a single current sample timestamped with fetchedAt when
+    fetchedAt falls within [from_dt, to_dt]. Out-of-range windows return empty points
+    without emitting out-of-range samples or making unnecessary scrapes. Scrapes each
+    project at most once per call to respect the 10 req/min limit.
     """
     if not isinstance(refs, list) or not 1 <= len(refs) <= 20:
         raise ValueError("query requires 1 to 20 metric refs")
@@ -424,6 +426,7 @@ def query(
     moment = _utc_moment(now)
     fetched_at = _iso(moment)
     point_ts = fetched_at
+    in_range = from_utc <= moment <= to_utc
 
     # Scrape each project at most once per query() call to respect Supabase's 10 req/min limit.
     scrapes: dict[str, list[dict[str, Any]]] = {}
@@ -444,10 +447,13 @@ def query(
                     project_ref,
                     allowed_project_refs_by_connection[conn_id],
                 )
-            token = token_provider(connection)
-            url = f"{SUPABASE_MANAGEMENT_BASE}/projects/{project_ref}/analytics/endpoints/metrics"
-            _, body = _api_get(http_client, url, token)
-            scrapes[conn_id] = parse_prometheus_text(body)
+            if in_range:
+                token = token_provider(connection)
+                url = f"{SUPABASE_MANAGEMENT_BASE}/projects/{project_ref}/analytics/endpoints/metrics"
+                _, body = _api_get(http_client, url, token)
+                scrapes[conn_id] = parse_prometheus_text(body)
+            else:
+                scrapes[conn_id] = []
 
     results: list[dict[str, Any]] = []
     for ref in refs:
@@ -465,7 +471,7 @@ def query(
             and all(s["labels"].get(k) == v for k, v in wanted_dims.items())
         ]
         descriptor = _build_descriptor(conn_id, service_key, metric_name, wanted_dims)
-        points = [{"t": point_ts, "v": sum(matched)}] if matched else []
+        points = [{"t": point_ts, "v": sum(matched)}] if (in_range and matched) else []
         results.append({
             "ref": dict(ref),
             "label": descriptor["label"],

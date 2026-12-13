@@ -597,9 +597,10 @@ class SupabaseConnectorTests(unittest.TestCase):
         self.assertEqual(len(samples), 6)
 
         metrics_url = "https://api.supabase.com/v1/projects/abcdefghijklmnop/analytics/endpoints/metrics"
-        http = FakeHttpClient({("GET", metrics_url): [(200, PROMETHEUS_SAMPLE)]})
+        # Out-of-range query (to_dt < now) returns empty points without emitting out-of-range samples or scraping.
+        out_of_range_http = FakeHttpClient({})
         earlier = self.now - timedelta(minutes=15)
-        series = query(
+        past_series = query(
             [
                 {
                     "connectionId": "conn-sb-1",
@@ -613,10 +614,33 @@ class SupabaseConnectorTests(unittest.TestCase):
             earlier,
             connections={"conn-sb-1": self.connection},
             token_provider=lambda _conn: "tok",
+            http_client=out_of_range_http,
+            now=self.now,
+        )
+        self.assertEqual([], list(_schema_validator("Series", is_list=True).iter_errors(past_series)))
+        self.assertEqual(past_series[0]["points"], [])
+        self.assertEqual(past_series[0]["provenance"]["fetchedAt"], "2026-12-12T18:00:00Z")
+        self.assertEqual(out_of_range_http.calls, [])
+
+        # In-range query (from_dt <= now <= to_dt) timestamps the snapshot with real fetchedAt.
+        http = FakeHttpClient({("GET", metrics_url): [(200, PROMETHEUS_SAMPLE)]})
+        series = query(
+            [
+                {
+                    "connectionId": "conn-sb-1",
+                    "service": "supabase/database",
+                    "metric": "pg_stat_database_numbackends",
+                    "dimensions": {"datname": "postgres"},
+                    "stat": "Average",
+                }
+            ],
+            self.now - timedelta(minutes=30),
+            self.now,
+            connections={"conn-sb-1": self.connection},
+            token_provider=lambda _conn: "tok",
             http_client=http,
             now=self.now,
         )
-        # Snapshot sample must be dated with fetchedAt (self.now), not backdated to to_dt.
         self.assertEqual(series[0]["points"], [{"t": "2026-12-12T18:00:00Z", "v": 12.0}])
         self.assertEqual(series[0]["provenance"]["fetchedAt"], "2026-12-12T18:00:00Z")
 
