@@ -72,6 +72,42 @@ class StsClient(Protocol):
     def assume_role(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
 
+def _sts_failure(exc: Exception) -> AwsConnectionError:
+    details = getattr(exc, "response", {})
+    error = details.get("Error", {}) if isinstance(details, dict) else {}
+    code = error.get("Code") if isinstance(error, dict) else None
+    if code in ("AccessDenied", "AccessDeniedException"):
+        category = "access_denied"
+    elif code in ("Throttling", "ThrottlingException", "TooManyRequestsException", "RequestLimitExceeded"):
+        category = "throttled"
+    else:
+        category = "unavailable"
+    return AwsConnectionError(category)
+
+
+def _require_external_id(*, client: StsClient, role_arn: str, external_id: str) -> None:
+    """Reject roles assumable without the exact server-issued external ID.
+
+    STS cannot reveal the trust policy. These probes enforce the AWS-recommended
+    negative check before storing a customer role ARN, without retaining their
+    temporary credentials if a permissive role accepts one of them.
+    """
+    other_id = secrets.token_urlsafe(32)
+    while other_id == external_id:
+        other_id = secrets.token_urlsafe(32)
+    base = {"RoleArn": role_arn, "RoleSessionName": "claudios-readonly",
+            "DurationSeconds": 3600, "Policy": _SESSION_POLICY}
+    for extra in ({}, {"ExternalId": other_id}):
+        try:
+            client.assume_role(**base, **extra)
+        except Exception as exc:
+            failure = _sts_failure(exc)
+            if failure.code == "access_denied":
+                continue
+            raise failure from None
+        raise AwsConnectionError("external_id_not_enforced")
+
+
 def _validate_config(config: AwsConnectConfig) -> None:
     principal = _PRINCIPAL_ARN.fullmatch(config.principal_arn)
     if not principal or not _REGION.fullmatch(config.region):
@@ -109,16 +145,7 @@ def assume_role(*, client: StsClient, role_arn: str, external_id: str) -> Mappin
         response = client.assume_role(RoleArn=role_arn, RoleSessionName="claudios-readonly",
                                       ExternalId=external_id, DurationSeconds=3600, Policy=_SESSION_POLICY)
     except Exception as exc:
-        details = getattr(exc, "response", {})
-        error = details.get("Error", {}) if isinstance(details, dict) else {}
-        code = error.get("Code") if isinstance(error, dict) else None
-        if code in ("AccessDenied", "AccessDeniedException"):
-            category = "access_denied"
-        elif code in ("Throttling", "ThrottlingException", "TooManyRequestsException", "RequestLimitExceeded"):
-            category = "throttled"
-        else:
-            category = "unavailable"
-        raise AwsConnectionError(category) from None
+        raise _sts_failure(exc) from None
     credentials = response.get("Credentials") if isinstance(response, Mapping) else None
     if not isinstance(credentials, Mapping) or not all(
             credentials.get(key) for key in ("AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration")):
@@ -148,6 +175,7 @@ def register_connection(*, workspace: str, request: Mapping[str, Any], store: Co
         if existing.get("name") != name or existing.get("regions") != regions:
             raise ValueError("retry differs from the original request")
         return dict(existing)
+    _require_external_id(client=client, role_arn=role_arn, external_id=external_id)
     assume_role(client=client, role_arn=role_arn, external_id=external_id)
     connection = {"id": connection_id, "provider": "aws", "name": name,
                   "status": "connected", "regions": regions}

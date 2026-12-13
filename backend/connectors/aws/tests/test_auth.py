@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
-from backend.connectors.aws.auth import AwsConnectConfig, _SESSION_POLICY, assume_connected, assume_role, register_connection, start_connect
+from backend.connectors.aws.auth import AwsConnectConfig, AwsConnectionError, _SESSION_POLICY, assume_connected, assume_role, register_connection, start_connect
 
 ROLE = "arn:aws:iam::111122223333:role/ClaudiosReadOnly"
 PRINCIPAL = "arn:aws:iam::444455556666:role/ClaudiosApi"
@@ -51,13 +51,30 @@ def fake_sts():
     return client
 
 
+def aws_error(code):
+    error = RuntimeError(code)
+    error.response = {"Error": {"Code": code}}
+    return error
+
+
 class AwsConnectionTests(unittest.TestCase):
     def setUp(self):
         self.store = FakeStore()
         self.sts = fake_sts()
+        self.allowed_external_ids = set()
+        response = self.sts.assume_role.return_value
+
+        def exact_trust(**kwargs):
+            if kwargs.get("ExternalId") not in self.allowed_external_ids:
+                raise aws_error("AccessDenied")
+            return response
+
+        self.sts.assume_role.side_effect = exact_trust
 
     def start(self, workspace="workspace-a"):
-        return start_connect(workspace=workspace, config=CONFIG, store=self.store)
+        result = start_connect(workspace=workspace, config=CONFIG, store=self.store)
+        self.allowed_external_ids.add(result["externalId"])
+        return result
 
     def register(self, external_id, workspace="workspace-a"):
         return register_connection(workspace=workspace, request={"roleArn": ROLE, "externalId": external_id},
@@ -80,9 +97,18 @@ class AwsConnectionTests(unittest.TestCase):
         self.assertNotIn("externalAccountId", connection)
         self.assertNotIn("example-secret", repr(connection))
         self.assertNotIn("example-token", repr(self.store.connections))
-        self.sts.assume_role.assert_called_once_with(RoleArn=ROLE, RoleSessionName="claudios-readonly", ExternalId=pending["externalId"], DurationSeconds=3600, Policy=_SESSION_POLICY)
+        self.assertEqual(self.sts.assume_role.call_count, 3)
+        probes = [call.kwargs for call in self.sts.assume_role.call_args_list]
+        self.assertNotIn("ExternalId", probes[0])
+        self.assertNotEqual(probes[1]["ExternalId"], pending["externalId"])
+        self.assertEqual(probes[2]["ExternalId"], pending["externalId"])
+        for args in probes:
+            self.assertEqual(args["RoleArn"], ROLE)
+            self.assertEqual(args["RoleSessionName"], "claudios-readonly")
+            self.assertEqual(args["DurationSeconds"], 3600)
+            self.assertEqual(args["Policy"], _SESSION_POLICY)
         self.assertEqual(self.register(pending["externalId"]), connection)
-        self.assertEqual(self.sts.assume_role.call_count, 1)
+        self.assertEqual(self.sts.assume_role.call_count, 3)
         self.assertEqual(self.store.private[("workspace-a", pending["externalId"])]["role_arn"], ROLE)
 
     def test_cross_workspace_and_missing_id_rejected_before_sts(self):
@@ -122,7 +148,7 @@ class AwsConnectionTests(unittest.TestCase):
         retry = dict(request, name="Demo AWS", regions=["us-east-2", "eu-west-1"])
         self.assertEqual(register_connection(workspace="workspace-a", request=retry, store=self.store,
                                              client=self.sts, connection_id="connection-1"), connection)
-        self.sts.assume_role.assert_called_once()
+        self.assertEqual(self.sts.assume_role.call_count, 3)
 
     def test_whitespace_name_rejected_before_sts(self):
         pending = self.start()
@@ -150,6 +176,8 @@ class AwsConnectionTests(unittest.TestCase):
         pending = self.start()
         response = self.sts.assume_role.return_value
         def expire(**kwargs):
+            if kwargs.get("ExternalId") != pending["externalId"]:
+                raise aws_error("AccessDenied")
             self.store.pending.remove(("workspace-a", pending["externalId"]))
             return response
         self.sts.assume_role.side_effect = expire
@@ -170,17 +198,54 @@ class AwsConnectionTests(unittest.TestCase):
     def test_invalid_arn_and_incomplete_sts(self):
         with self.assertRaises(ValueError):
             assume_role(client=self.sts, role_arn="arn:aws:iam::111122223333:user/Alice", external_id="x" * 32)
+        self.sts.assume_role.side_effect = None
         self.sts.assume_role.return_value = {"Credentials": {"AccessKeyId": "only"}}
         with self.assertRaises(ValueError):
             assume_role(client=self.sts, role_arn=ROLE, external_id="x" * 32)
 
     def test_malformed_sts_credentials_raise_value_error(self):
+        self.sts.assume_role.side_effect = None
         for response in ({}, {"Credentials": None}, {"Credentials": []},
                          {"Credentials": "invalid"}, []):
             with self.subTest(response=response):
                 self.sts.assume_role.return_value = response
                 with self.assertRaisesRegex(ValueError, "STS returned incomplete credentials"):
                     assume_role(client=self.sts, role_arn=ROLE, external_id="x" * 32)
+
+    def test_role_without_external_id_condition_is_rejected_before_storage(self):
+        pending = self.start()
+        self.sts.assume_role.side_effect = None
+        with self.assertRaises(AwsConnectionError) as caught:
+            self.register(pending["externalId"])
+        self.assertEqual(caught.exception.code, "external_id_not_enforced")
+        self.assertEqual(self.sts.assume_role.call_count, 1)
+        self.assertEqual(self.store.connections, [])
+        self.assertIn(("workspace-a", pending["externalId"]), self.store.pending)
+
+    def test_role_accepting_any_external_id_is_rejected_before_storage(self):
+        pending = self.start()
+        response = self.sts.assume_role.return_value
+
+        def wildcard_trust(**kwargs):
+            if "ExternalId" not in kwargs:
+                raise aws_error("AccessDenied")
+            return response
+
+        self.sts.assume_role.side_effect = wildcard_trust
+        with self.assertRaises(AwsConnectionError) as caught:
+            self.register(pending["externalId"])
+        self.assertEqual(caught.exception.code, "external_id_not_enforced")
+        self.assertEqual(self.sts.assume_role.call_count, 2)
+        self.assertEqual(self.store.connections, [])
+
+    def test_ambiguous_negative_probe_fails_closed(self):
+        pending = self.start()
+        self.sts.assume_role.side_effect = aws_error("ThrottlingException")
+        with self.assertRaises(AwsConnectionError) as caught:
+            self.register(pending["externalId"])
+        self.assertEqual(caught.exception.code, "throttled")
+        self.assertEqual(self.store.connections, [])
+        self.assertIn(("workspace-a", pending["externalId"]), self.store.pending)
 
 
 if __name__ == "__main__":
