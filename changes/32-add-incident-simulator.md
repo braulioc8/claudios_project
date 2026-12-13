@@ -1,0 +1,1 @@
+El backend prepara una simulación acotada de errores de Lambda en la pila propia, con enfriamiento para evitar ejecuciones repetidas. El escenario de costos queda desactivado hasta poder demostrarlo sin generar cargos reales.
