@@ -30,11 +30,19 @@ comprueba su confianza, pero no demuestra que tenga todos los permisos necesario
 se aplica una política restrictiva; el acceso completo aún depende del adaptador de persistencia,
 la autenticación y las rutas de #10. No se ha probado en una cuenta AWS real.
 
-Para comprobar la implementación desde la raíz (Python 3.12):
+## Instalar y probar
+
+Requiere Python 3.12 (`boto3`, `pytest`, `pyyaml`, `jsonschema` y `cfn-lint`; `jsonschema` valida contra `contract/openapi.yaml`):
 
 ```bash
-python -m pip install boto3 pyyaml jsonschema cfn-lint
+python -m pip install boto3 pytest pyyaml jsonschema cfn-lint
 python -m unittest discover -s backend/connectors/aws/tests -v
+PYTHONPATH=. pytest backend/catalog/tests -v
 cfn-lint infra/connect-role.yaml
 python contract/validate.py
 ```
+
+Notas del catálogo (`backend/catalog/`):
+- Los `suggestedAlert` son valores sugeridos iniciales a cruzar con la investigación `#5`.
+- `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
+- `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
