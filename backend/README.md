@@ -17,13 +17,77 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
-## Instalar y probar
+## Registros de AWS (#33)
 
-Requiere Python 3.12 (`pytest`, `pyyaml` y `jsonschema` para validar contra `contract/openapi.yaml`):
+`backend.connectors.aws.logs.logs(connection, *, client_factory, service=None,
+level=None, limit=50, now=None)` lee la última hora de CloudWatch Logs en las
+regiones configuradas y devuelve `LogEntry` ordenados del más reciente al más
+antiguo. Usa exclusivamente `DescribeLogGroups` y `FilterLogEvents`. Los
+mensajes pasan por `backend.shared.redaction.redact_message` antes de salir del
+adaptador. Los errores de AWS se normalizan sin exponer el detalle del proveedor;
+si una consulta no puede completarse, no se entrega una lista parcial.
+
+El llamador debe autorizar el workspace y la conexión antes de crear los
+clientes temporales; `client_factory(connection, region)` debe obtenerlos con
+`assume_connected` del #20. La ruta HTTP `/logs` pertenece a la API de #10.
+El adaptador limita el escaneo a 100 grupos y 100 páginas por consulta; si se
+supera un límite, falla explícitamente. `redact_message` es una última barrera:
+ningún proveedor debe registrar secretos deliberadamente.
+
+Pruebas sin cuenta AWS: `python -m unittest discover -s backend/shared/tests -v`
+y `python -m unittest discover -s backend/connectors/aws/tests -v`.
+## Conector de métricas AWS (#22)
+
+`backend.connectors.aws.discover.discover(connection, *, client_factory, catalog=None)`
+descubre servicios con `ListMetrics` en las regiones de la conexión y obtiene su salud de
+`DescribeAlarms`. `backend.connectors.aws.metrics.list_service_metrics(connection,
+service_id, *, client_factory, catalog=None)` devuelve las métricas observadas de un
+servicio, con las curadas primero. `backend.connectors.aws.metrics.query(refs, from_dt,
+to_dt, period_seconds=300, *, connections, client_factory, catalog=None)` obtiene las
+series con `GetMetricData`.
+
+`client_factory(connection, region)` debe devolver un cliente CloudWatch autorizado con
+credenciales temporales. La API que invoca el conector debe comprobar el acceso a cada
+conexión antes de pasarla; `query` rechaza referencias a regiones no configuradas. Esta
+fábrica se conectará a `assume_connected` del #20 cuando se integre su PR. Si el catálogo
+del #21 está disponible se usa automáticamente; mientras tanto, se pueden inyectar sus
+funciones o usar etiquetas genéricas. La ruta HTTP y su autorización corresponden al #10.
+No hay llamadas a AWS al importar los módulos.
+
+CloudWatch aproxima la actividad de `RecentlyActive=PT3H`. Sin alarmas asociadas, la
+salud es `unknown`; `ALARM` prevalece sobre `INSUFFICIENT_DATA` (`warning`) y `OK`.
+Si falla una llamada o una página de datos está incompleta, la operación eleva el error
+en vez de devolver un resultado parcial como completo. Una serie consultada sin puntos
+sí se devuelve vacía. No se infiere `resourceCount` a partir del número de métricas.
+
+Ejecutar las pruebas simuladas, sin cuenta AWS:
 
 ```bash
-pip install pytest pyyaml jsonschema
+python -m unittest discover -s backend/connectors/aws/tests -v
+```
+## Conexión AWS (preparación)
+
+`connectors/aws/auth.py` prepara el enlace de CloudFormation y valida el acceso al rol con STS.
+El llamador debe aportar el espacio ya autenticado, un cliente STS y un almacén que implemente
+`ConnectionStore`. El almacén debe vincular cada identificador externo al espacio, vencer los
+pendientes, registrar de forma atómica el ARN y el identificador de manera privada, y garantizar
+reintentos coherentes. La conexión devuelta nunca incluye credenciales temporales.
+
+La configuración del principal y la URL S3 de la plantilla procede de Plataforma. Asumir el rol
+comprueba su confianza, pero no demuestra que tenga todos los permisos necesarios. Para cada sesión
+se aplica una política restrictiva; el acceso completo aún depende del adaptador de persistencia,
+la autenticación y las rutas de #10. No se ha probado en una cuenta AWS real.
+
+## Instalar y probar
+
+Requiere Python 3.12 (`boto3`, `pytest`, `pyyaml`, `jsonschema` y `cfn-lint`; `jsonschema` valida contra `contract/openapi.yaml`):
+
+```bash
+python -m pip install boto3 pytest pyyaml jsonschema cfn-lint
+python -m unittest discover -s backend/connectors/aws/tests -v
 PYTHONPATH=. pytest backend/catalog/tests -v
+cfn-lint infra/connect-role.yaml
+python contract/validate.py
 ```
 
 Notas del catálogo (`backend/catalog/`):
@@ -43,3 +107,70 @@ Notas del catálogo (`backend/catalog/`):
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```
+## Conector Supabase
+
+`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (sin usar el endpoint directo con `service_role`):
+
+- **OAuth, `state` compartido y scopes:** `DynamoDBOAuthStateStore` guarda `state` + `code_verifier` con TTL y consumo atómico en DynamoDB (`pk`/`ttl` compartido con `#10`); `InMemoryOAuthStateStore` es solo para pruebas locales y no debe usarse entre instancias Lambda. `handle_callback()` valida `redirect_uri`, consume `state` incluso ante `access_denied`, exige el grant de `projects:read` y `analytics:read` (`REQUIRED_OAUTH_SCOPES`) y respeta `project_refs`. Nota: `analytics_logs_read` aplica solo a tokens de permisos finos (*fine-grained*), no es un scope OAuth equivalente; además, *scoped access* sigue en *public alpha* (8-dic-2026) y falta validarlo con una OAuth App real.
+- **Métricas (`query`):** el endpoint Prometheus devuelve una captura puntual (sin rango histórico `from`/`to`), por lo que cada serie incluye un único punto fechado con `fetchedAt` cuando `fetchedAt` cae dentro de `[from_dt, to_dt]` (si la ventana pedida queda fuera, devuelve `points: []` sin emitir puntos fuera de rango ni gastar scrape), falla con `malformed_payload` si no hay ninguna muestra válida y hace máximo 1 scrape por proyecto por llamada. Metrics no está incluido en el plan Free (`402`/`403`).
+- **Logs (`logs`):** consulta la tabla unificada `logs` (`FROM logs WHERE source ...`) seleccionando `severity_text`, acotada a `<= 24 h` y `LIMIT 500`; falla explícitamente ante `error` en HTTP 200 o `result` ausente/`null`, y redacta secretos/correos.
+- **Costos (`costs`):** devuelve `[]` por defecto; solo emite `estimated` si se configura explícitamente `plan_monthly_usd` (tarifa base, sin excedentes).
+- **Integración con Plataforma (`#10`):** al integrar las rutas reales, `#10` debe inyectar `DynamoDBOAuthStateStore` (tabla caché `pk`/`ttl`), invocar `refresh_access_token()` al expirar el token o recibir `SupabaseApiError(code="unauthorized")`, y cachear con TTL entre peticiones para respetar el límite global de 10 scrapes/min por proyecto.
+
+```bash
+PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
+```
+## Evaluador de alertas (avance)
+
+Desde la raíz, ejecuta `python -m unittest discover -s backend/functions/alerts/tests -v`.
+La función pura `evaluate_rules` recibe reglas, series, hora y si cada marca de tiempo representa el
+inicio o el fin de su período. Solo evalúa períodos completos de la misma duración que la ventana;
+reporta datos ausentes, ambiguos o inválidos y objetivos de costo como no disponibles. Su resultado
+incluye la procedencia de la serie. Genera eventos al entrar en alerta o recuperarse, sin repetirlos mientras el estado no cambie.
+La integración debe conservar el estado por regla y origen, usar la misma hora lógica en los
+reintentos y guardar estado y eventos de forma atómica. El envío requiere reintentos recuperables;
+todavía no hay almacenamiento ni notificaciones. La entrada numérica usa tipos JSON (`int` o
+`float`); los valores `Decimal` deben convertirse explícitamente en el adaptador.
+
+## Preparación de integración de alertas
+
+`backend/functions/alerts/integration.py` coordina una evaluación con interfaces para leer reglas,
+consultar métricas, guardar resultados e informar cada evaluación. Cada regla lleva un ámbito y una revisión; el almacenamiento
+separa los estados por ámbito, regla y origen. La operación de guardado debe comprobar las revisiones
+de regla y estado, guardar el nuevo estado y los eventos, y registrar los avisos pendientes en una
+misma transacción. Un conflicto o error debe propagarse para reintento con la misma hora lógica.
+
+Las interfaces aún necesitan adaptadores reales de #10 y #12, un ejecutor programado y un proceso
+que envíe los avisos pendientes. Los errores y resultados no evaluables deben hacerse visibles en esa
+integración. Una confirmación de SNS perdida puede producir un correo duplicado al reintentar; no se
+garantiza entrega exactamente una vez. No hay configuración SAM ni llamadas AWS en esta preparación.
+
+El adaptador de métricas debe comprobar que la conexión pertenece al ámbito de la regla antes de
+consultarla. Una revisión nueva de una regla inicia una condición nueva; una evaluación no disponible
+no resuelve una alerta anterior. El adaptador de observabilidad debe registrar los resultados no
+evaluables y los errores sin incluir secretos. Un reintento puede consultar de nuevo al proveedor antes
+de detectar un resultado previamente guardado.
+## Costos AWS (Cost Explorer + caché TTL)
+
+`connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
+
+Para correr las pruebas unitarias simuladas desde la raíz (Python 3.12):
+
+```bash
+python -m pip install boto3 pyyaml jsonschema
+PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
+```
+## La API (`backend/functions/api/`)
+
+Sirve las rutas de `contract/openapi.yaml`. Los datos de proveedores salen de `contract/fixtures/` (sello `demo`); las
+reglas de alerta y el tablero se guardan en DynamoDB, y mientras no haya nada guardado se devuelven los de ejemplo.
+Conectar cuentas, simular incidentes y el asistente responden 501 hasta que existan.
+
+```bash
+pip install -r backend/requirements.txt pyyaml jsonschema
+PYTHONPATH=. python -m unittest discover -s backend/functions/api/tests -v
+python -m backend.functions.api.local   # http://localhost:3001, sin AWS; clave de escritura: local
+```
+
+Para ver el tablero contra ella: `VITE_API_URL=http://localhost:3001`. Las rutas que cambian algo exigen el encabezado
+`x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify`.

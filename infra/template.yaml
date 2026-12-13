@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Claudios - API, storage and alert notifications.
+
+Parameters:
+  WriteKey:
+    Type: String
+    NoEcho: true
+    MinLength: 20
+    Description: Shared key the team sends in x-claudios-key to change anything. Reading is public.
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional address that receives the alerts (it must confirm the subscription).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    CodeUri: build/backend/
+    MemorySize: 512
+    Timeout: 25
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']   # no cookies: the write key travels in a header
+        AllowMethods: [GET, POST, PUT, DELETE]
+        AllowHeaders: [content-type, x-claudios-key]
+        MaxAge: 3600
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 50
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
+      Handler: backend.functions.api.handler.handler
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AppTable
+          WORKSPACE: demo
+          WRITE_KEY: !Ref WriteKey
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt AppTable.Arn
+      Events:
+        # One route: the service ids contain "/" and ":", so the function does the routing.
+        Any:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: ANY
+            Path: /{proxy+}
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: 14
+
+  # Connections, alert rules, alerts and dashboards: pk = workspace, sk = kind#id.
+  AppTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PROVISIONED   # the always-free tier covers provisioned capacity only (25 + 25 per account)
+      ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # Provider answers that cost money to repeat (Cost Explorer): pk = query.
+  CacheTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PROVISIONED   # the always-free tier covers provisioned capacity only (25 + 25 per account)
+      ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+Outputs:
+  ApiUrl:
+    Description: Value of VITE_API_URL for the dashboard.
+    Value: !GetAtt HttpApi.ApiEndpoint
+  AppTableName:
+    Value: !Ref AppTable
+  CacheTableName:
+    Value: !Ref CacheTable
+  AlertTopicArn:
+    Value: !Ref AlertTopic
