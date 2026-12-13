@@ -17,6 +17,14 @@ describe('pinMetric / unpinMetric', () => {
     expect(isPinned(next, ref('Errors'))).toBe(true)
     expect(isPinned(next, ref('Invocations'))).toBe(false)
   })
+  it('tells apart the same metric on another resource or with another statistic', () => {
+    const next = pinMetric(empty, { ref: ref('Errors'), title: 'Lambda · Errores' })
+    expect(isPinned(next, ref('Errors', { FunctionName: 'other' }))).toBe(false)           // another resource
+    expect(isPinned(next, { ...ref('Errors'), stat: 'Average' })).toBe(false)               // another statistic
+    const both = pinMetric(next, { ref: ref('Errors', { FunctionName: 'other' }), title: 'Lambda · Errores (otra)' })
+    expect(both.widgets).toHaveLength(2)                                                    // both can be pinned
+    expect(unpinMetric(both, ref('Errors')).widgets).toHaveLength(1)                        // unpinning one keeps the other
+  })
   it('pinning the same metric twice does nothing', () => {
     const once = pinMetric(empty, { ref: ref('Errors'), title: 'a' })
     expect(pinMetric(once, { ref: ref('Errors', { FunctionName: 'f' }), title: 'b' })).toBe(once)
