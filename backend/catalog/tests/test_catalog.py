@@ -45,7 +45,7 @@ def test_all_curated_services_validate_against_contract() -> None:
             dimensions={"Resource": "demo"},
             region="us-east-2",
         )
-        assert 3 <= len(descriptors) <= 5
+        assert 3 <= len(descriptors) <= 6
         for descriptor in descriptors:
             errors = list(validator.iter_errors(descriptor))
             assert errors == [], f"{service_key} descriptor invalid: {errors}"
@@ -130,3 +130,48 @@ def test_service_display_name_and_billing_aliases() -> None:
 def test_invalid_stat_raises_value_error() -> None:
     with pytest.raises(ValueError, match="Unsupported stat"):
         build_metric_descriptor("conn-aws-1", "AWS/Lambda", "Errors", stat="Median")
+
+
+def test_s3_apigateway_and_cloudfront_defaults() -> None:
+    s3_metrics = {
+        d["ref"]["metric"]: d
+        for d in get_curated_descriptors("conn-aws-1", "AWS/S3", region="us-east-2")
+    }
+    assert "BucketSizeBytes" in s3_metrics
+    assert "NumberOfObjects" in s3_metrics
+    assert "suggestedAlert" not in s3_metrics["5xxErrors"]
+    assert "suggestedAlert" not in s3_metrics["AllRequests"]
+    assert "request metrics" in s3_metrics["5xxErrors"]["description"].lower()
+
+    apigw_metrics = {
+        d["ref"]["metric"]
+        for d in get_curated_descriptors("conn-aws-1", "AWS/ApiGateway", region="us-east-2")
+    }
+    assert {"5XXError", "4XXError", "5xx", "4xx"}.issubset(apigw_metrics)
+
+    cf_metrics = {
+        d["ref"]["metric"]
+        for d in get_curated_descriptors("conn-aws-1", "AWS/CloudFront", region="us-east-1")
+    }
+    assert "TotalErrorRate" in cf_metrics
+    assert "CacheHitRate" not in cf_metrics
+
+
+def test_stat_override_drops_suggested_alert_and_dimensions_tiebreak_order() -> None:
+    default_duration = build_metric_descriptor("conn-aws-1", "AWS/Lambda", "Duration")
+    avg_duration = build_metric_descriptor(
+        "conn-aws-1", "AWS/Lambda", "Duration", stat="Average"
+    )
+    assert "suggestedAlert" in default_duration
+    assert avg_duration["curated"] is True
+    assert avg_duration["ref"]["stat"] == "Average"
+    assert "suggestedAlert" not in avg_duration
+
+    fn_b = build_metric_descriptor(
+        "conn-aws-1", "AWS/Lambda", "Errors", dimensions={"FunctionName": "fn-b"}
+    )
+    fn_a = build_metric_descriptor(
+        "conn-aws-1", "AWS/Lambda", "Errors", dimensions={"FunctionName": "fn-a"}
+    )
+    ordered = sort_descriptors([fn_b, fn_a], service_key="AWS/Lambda")
+    assert [d["ref"]["dimensions"]["FunctionName"] for d in ordered] == ["fn-a", "fn-b"]

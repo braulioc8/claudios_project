@@ -95,7 +95,7 @@ def build_metric_descriptor(
         }
         if "description" in curated_entry:
             descriptor["description"] = curated_entry["description"]
-        if "suggestedAlert" in curated_entry:
+        if "suggestedAlert" in curated_entry and effective_stat == curated_entry["stat"]:
             descriptor["suggestedAlert"] = dict(curated_entry["suggestedAlert"])
         return descriptor
 
@@ -142,11 +142,12 @@ def sort_descriptors(
             for idx, entry in enumerate(load_catalog()["services"][service_key]["metrics"])
         }
 
-    def _sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
+    def _sort_key(item: dict[str, Any]) -> tuple[int, int, str, tuple[tuple[str, str], ...]]:
         is_curated = bool(item.get("curated"))
         metric = item["ref"]["metric"]
+        dims = tuple(sorted(item["ref"].get("dimensions", {}).items()))
         if is_curated:
-            return (0, order_index.get(metric, len(order_index)), metric)
-        return (1, 0, metric)
+            return (0, order_index.get(metric, len(order_index)), metric, dims)
+        return (1, 0, metric, dims)
 
     return sorted(descriptors, key=_sort_key)

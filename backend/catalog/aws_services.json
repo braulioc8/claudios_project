@@ -67,6 +67,21 @@
           "unit": "Milliseconds",
           "description": "Tiempo total entre petición y respuesta en el percentil 95.",
           "suggestedAlert": { "op": "gt", "value": 2000, "windowMinutes": 5 }
+        },
+        {
+          "metric": "5xx",
+          "stat": "Sum",
+          "label": "Errores de servidor HTTP API (5xx)",
+          "unit": "Count",
+          "description": "Respuestas 5xx en APIs HTTP (v2) por fallo interno o de integración.",
+          "suggestedAlert": { "op": "gt", "value": 5, "windowMinutes": 5 }
+        },
+        {
+          "metric": "4xx",
+          "stat": "Sum",
+          "label": "Errores de cliente HTTP API (4xx)",
+          "unit": "Count",
+          "description": "Peticiones inválidas o no autorizadas en APIs HTTP (v2)."
         }
       ]
     },
@@ -116,33 +131,32 @@
       "name": "S3",
       "metrics": [
         {
+          "metric": "BucketSizeBytes",
+          "stat": "Average",
+          "label": "Almacenamiento usado",
+          "unit": "Bytes",
+          "description": "Tamaño total de objetos guardados en el bucket (publicada una vez al día por defecto)."
+        },
+        {
+          "metric": "NumberOfObjects",
+          "stat": "Average",
+          "label": "Cantidad de objetos",
+          "unit": "Count",
+          "description": "Número total de objetos almacenados en el bucket (publicada una vez al día por defecto)."
+        },
+        {
           "metric": "5xxErrors",
           "stat": "Sum",
           "label": "Errores de servidor (5xx)",
           "unit": "Count",
-          "description": "Errores internos al servir o guardar objetos.",
-          "suggestedAlert": { "op": "gt", "value": 1, "windowMinutes": 5 }
-        },
-        {
-          "metric": "4xxErrors",
-          "stat": "Sum",
-          "label": "Errores de acceso o ruta (4xx)",
-          "unit": "Count",
-          "description": "Objetos no encontrados o permisos denegados."
+          "description": "Errores internos al servir o guardar objetos. Requiere activar request metrics en el bucket (costo adicional)."
         },
         {
           "metric": "AllRequests",
           "stat": "Sum",
           "label": "Peticiones al bucket",
           "unit": "Count",
-          "description": "Total de solicitudes HTTP recibidas por el bucket."
-        },
-        {
-          "metric": "BucketSizeBytes",
-          "stat": "Average",
-          "label": "Almacenamiento usado",
-          "unit": "Bytes",
-          "description": "Tamaño total de objetos guardados en el bucket."
+          "description": "Total de solicitudes HTTP recibidas. Requiere activar request metrics en el bucket (costo adicional)."
         }
       ]
     },
@@ -303,11 +317,12 @@
           "description": "Total de solicitudes HTTP/HTTPS atendidas."
         },
         {
-          "metric": "CacheHitRate",
+          "metric": "TotalErrorRate",
           "stat": "Average",
-          "label": "Porcentaje de acierto en caché",
+          "label": "Tasa total de errores",
           "unit": "Percent",
-          "description": "Peticiones respondidas desde caché sin ir al origen."
+          "description": "Porcentaje total de peticiones con error (4xx + 5xx).",
+          "suggestedAlert": { "op": "gt", "value": 5, "windowMinutes": 5 }
         }
       ]
     },
