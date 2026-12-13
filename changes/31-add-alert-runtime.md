@@ -1,0 +1,1 @@
+El runtime revisa las reglas configuradas y conserva cada transición para que una alerta no se pierda si falla el envío. Los avisos por correo se reintentan de forma segura y los datos incompletos no se muestran como una recuperación.

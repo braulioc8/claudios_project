@@ -1,1 +1,0 @@
-El runtime de alertas incorpora evaluación programada, persistencia transaccional de estados/eventos/outbox y envío SNS recuperable. La evaluación queda desactivada por defecto hasta integrar el flujo de conexiones de #12.
