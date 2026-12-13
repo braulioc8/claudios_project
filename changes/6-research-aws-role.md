@@ -1,1 +1,1 @@
-Documenta los permisos IAM mínimos de solo lectura (12 acciones), la política de confianza con `sts:ExternalId` y el formato exacto del enlace CloudFormation quick-create para conectar cuentas de AWS sin llaves.
+Documenta los permisos IAM mínimos de solo lectura (11 acciones), la política de confianza con `sts:ExternalId` y el formato exacto del enlace CloudFormation quick-create para conectar cuentas de AWS sin llaves.

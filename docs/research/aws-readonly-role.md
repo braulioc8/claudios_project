@@ -3,7 +3,7 @@
 Issue: #6 · Autor: @braulioc8 (con agente Gemini 4) · Fecha: 2026-12-12
 
 ## Respuesta corta
-Una política inline estricta con **12 acciones de solo lectura** (CloudWatch métricas/alarmas, CloudWatch Logs, Cost Explorer y alias de cuenta) cubre todo lo que necesita Claudios sin otorgar permisos de escritura ni de otros servicios. El rol confía en nuestra cuenta mediante `sts:ExternalId` (sin `NoEcho`) y se crea en un clic con un enlace CloudFormation *quick-create* (`#/stacks/create/review`) cuya plantilla `connect-role.yaml` debe alojarse en Amazon S3.
+Una política inline estricta con **11 acciones de solo lectura** (CloudWatch métricas/alarmas, CloudWatch Logs, Cost Explorer y alias de cuenta) cubre todo lo que necesita Claudios sin otorgar permisos de escritura ni acciones capaces de interrumpir consultas ajenas. El rol confía en nuestra cuenta mediante `sts:ExternalId` (sin `NoEcho`) y se crea en un clic con un enlace CloudFormation *quick-create* (`#/stacks/create/review`) cuya plantilla `connect-role.yaml` debe alojarse en Amazon S3.
 
 ## Evidencia
 
@@ -17,15 +17,18 @@ Para respetar mínimo privilegio (**documentado** en las referencias IAM de Clou
 |---|---|---|---|
 | Descubrir servicios activos y leer series (`discover`, `query`) | `cloudwatch:ListMetrics`, `cloudwatch:GetMetricData` | `*` | `ListMetrics` y `GetMetricData` operan sobre métricas de la cuenta/región sin ARN de recurso individual |
 | Derivar salud (`ok`/`warning`/`alarm`) y mostrar alarmas existentes | `cloudwatch:DescribeAlarms`, `cloudwatch:DescribeAlarmsForMetric` | `*` | Lectura del estado de alarmas existentes en CloudWatch |
-| Leer registros recientes y filtrar eventos | `logs:DescribeLogGroups`, `logs:FilterLogEvents`, `logs:StartQuery`, `logs:GetQueryResults`, `logs:StopQuery` | `*` | Descubrir log groups y consultar logs recientes o vía Logs Insights |
+| Leer registros recientes y filtrar eventos | `logs:DescribeLogGroups`, `logs:FilterLogEvents`, `logs:StartQuery`, `logs:GetQueryResults` | `*` | Descubrir log groups y consultar logs recientes o vía Logs Insights |
 | Costos por servicio y pronóstico (`CostItem`, `forecast-month`) | `ce:GetCostAndUsage`, `ce:GetCostForecast` | `*` | Consulta mensual por servicio y soporte para reglas `AlertTarget.scope = forecast-month` |
 | Nombre legible de la cuenta | `iam:ListAccountAliases` | `*` | Obtener alias humano cuando el usuario no envía `name` |
 
+> **Exclusión intencional de `logs:StopQuery`:** aunque AWS clasifica `logs:StopQuery` como operación de solo lectura, permite cancelar consultas activas en la cuenta conectada. Se excluye tanto de `infra/connect-role.yaml` como de la política de sesión STS (alineado con el PR `#34`).
+
 **Por qué descartamos `CloudWatchReadOnlyAccess` (documentado):**
-- La política administrada `CloudWatchReadOnlyAccess` incluye acciones extra que Claudios no usa (por ejemplo `autoscaling:Describe*` o `sns:List*`), ampliando innecesariamente la superficie ante el jurado.
-- Además, **no incluye** `ce:GetCostAndUsage`, `ce:GetCostForecast` ni las acciones de consulta de Logs Insights (`logs:StartQuery`, `logs:GetQueryResults`, `logs:StopQuery`), por lo que igualmente requeriría política adicional.
+- La política administrada `CloudWatchReadOnlyAccess` sí incluye consultas de Logs Insights (`logs:Get*`, `logs:StartQuery`, `logs:StopQuery`), pero también otorga permisos que Claudios no necesita o que resultan innecesariamente amplios para el jurado (por ejemplo `autoscaling:Describe*`, `sns:List*` o `logs:StopQuery`).
+- Además, **no incluye** Cost Explorer (`ce:GetCostAndUsage`, `ce:GetCostForecast`) ni `iam:ListAccountAliases`, por lo que igualmente requeriría una política adicional.
 
 Fuentes:
+- https://docs.aws.amazon.com/aws-managed-policy/latest/reference/CloudWatchReadOnlyAccess.html
 - https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudwatch.html
 - https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazoncloudwatchlogs.html
 - https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbillingandcostmanagement.html (Cost Explorer `ce:*`)
@@ -80,13 +83,13 @@ Fuente: https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-conso
 
 ## Recomendación
 
-1. Usar una **política inline única** con exactamente las **12 acciones** de la tabla anterior en `infra/connect-role.yaml` (sin `CloudWatchReadOnlyAccess`).
+1. Usar una **política inline única** con exactamente las **11 acciones** de la tabla anterior en `infra/connect-role.yaml` (sin `CloudWatchReadOnlyAccess` ni `logs:StopQuery`).
 2. Declarar en `infra/connect-role.yaml` los parámetros `ExternalId` (`String`, `NoEcho: false`) y `ClaudiosPrincipalArn` (`String`), y exponer `Outputs.RoleArn` para facilitar el registro en `POST /connections/aws`.
 3. Alojar `infra/connect-role.yaml` en un objeto S3 de lectura pública dentro de la pila base (`#10`, rol Plataforma) para que `start_connect()` construya el enlace `#/stacks/create/review` válido.
 
 ## Qué cambia en el producto
 
-- Se documentan las 12 acciones IAM mínimas y las reglas del enlace *quick-create* en `docs/knowledge/proveedores.md` (en este mismo PR).
+- Se documentan las 11 acciones IAM mínimas y las reglas del enlace *quick-create* en `docs/knowledge/proveedores.md` (en este mismo PR).
 - Desbloquea el issue `#20` (`infra/connect-role.yaml` + `backend/connectors/aws/auth.py`).
 - Coordinación con `#10` (rol Plataforma): exponer la URL S3 de `connect-role.yaml` como variable de entorno para la Lambda `api`.
 - No requiere cambios en `contract/openapi.yaml`.
