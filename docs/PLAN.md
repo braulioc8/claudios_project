@@ -44,13 +44,16 @@ Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nues
   y Grafana, y muestra buen uso de IAM al jurado.
 - **Supabase y Firebase con OAuth.** Botón "Conectar" → el usuario autoriza → recibimos un token de solo lectura, que
   guardamos cifrado en Secrets Manager.
-  - Supabase: una OAuth App de la organización y la Management API (`api.supabase.com/v1`: proyectos, conteo de
-    peticiones, registros). Alternativa si la OAuth no alcanza: su endpoint de métricas tipo Prometheus.
-  - Firebase/Google: un OAuth Client en modo Testing, con permisos `monitoring.read`, `logging.read` y
-    `cloudplatformprojects.readonly`; métricas por Cloud Monitoring (`timeSeries.list`) y errores por Cloud Logging.
-    Los costos de Firebase llegan por la exportación de facturación a BigQuery, sin garantía de demora: se muestran
-    como `estimated` o se omiten.
-  - Los endpoints exactos se verifican al construir cada conector.
+  - Supabase: una OAuth App de la organización y la Management API para proyectos, métricas Prometheus y registros
+    SQL; consultar `docs/knowledge/proveedores.md` para rutas, scopes y límites. El scoped access se anunció como
+    public alpha, pero hay que comprobar si está habilitado para la OAuth App concreta. El endpoint directo de
+    métricas requiere una llave secreta y queda fuera del conector.
+  - Firebase/Google: un OAuth Client en modo Testing, con permisos `firebase.readonly`, `monitoring.read` y
+    `logging.read`; proyectos por Firebase Management API, métricas por Cloud Monitoring (`timeSeries.list`) y
+    registros por Cloud Logging. Los costos de Firebase llegan por la exportación de facturación a BigQuery, sin
+    garantía de demora: se muestran como `estimated` o se omiten.
+  - Los endpoints, scopes y límites verificados se mantienen en `docs/knowledge/proveedores.md` y en las
+    investigaciones de `docs/research/`.
 - **Costos de AWS:** Cost Explorer agrupado por servicio. Cada consulta cuesta USD 0.01, así que se guarda en caché
   (DynamoDB con TTL). `GetMetricData` cuesta USD 0.01 por cada 1 000 métricas pedidas.
 - **Regiones:** las métricas son por región; cada conexión guarda sus regiones y el descubrimiento las recorre.

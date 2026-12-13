@@ -1,0 +1,2 @@
+# Shipped with the Lambdas: the boto3 of the Lambda runtime can be older than the parameters we use.
+boto3==1.44.23
