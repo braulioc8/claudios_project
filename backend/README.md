@@ -17,6 +17,20 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
+## Instalar y probar
+
+Requiere Python 3.12 (`pytest`, `pyyaml` y `jsonschema` para validar contra `contract/openapi.yaml`):
+
+```bash
+pip install pytest pyyaml jsonschema
+PYTHONPATH=. pytest backend/catalog/tests -v
+```
+
+Notas del catálogo (`backend/catalog/`):
+- Los `suggestedAlert` son valores sugeridos iniciales a cruzar con la investigación `#5`.
+- `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
+- `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
+
 ## Evaluador de alertas (avance)
 
 Desde la raíz, ejecuta `python -m unittest discover -s backend/functions/alerts/tests -v`.

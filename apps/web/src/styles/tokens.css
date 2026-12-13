@@ -1,0 +1,22 @@
+/* Tokens del diseño (Figma: «claudios — mockups del panel», variables «Tokens», modo «Carbón cálido»). */
+:root {
+  --bg: #131211;
+  --surface: #1c1a18;
+  --surface-2: #26231f;
+  --border: #35312b;
+  --border-strong: #7a7469;
+  --text: #f3efe7;
+  --muted: #a8a196;
+  --accent: #f0e6d0;
+  --on-accent: #17140f;
+  --ok: #4cd48a;
+  --warn: #f5cb4a;
+  --danger: #ff6b5e;
+  --serie-1: #9a86f2;
+  --serie-2: #ee7fb0;
+  --serie-3: #f2a33a;
+  --space-4: 4px; --space-8: 8px; --space-12: 12px; --space-16: 16px; --space-20: 20px; --space-24: 24px; --space-32: 32px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px;
+  --font: 'DM Sans Variable', system-ui, sans-serif;
+  --mono: 'DM Mono', ui-monospace, monospace;
+}
