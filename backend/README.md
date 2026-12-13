@@ -36,6 +36,7 @@ ningún proveedor debe registrar secretos deliberadamente.
 
 Pruebas sin cuenta AWS: `python -m unittest discover -s backend/shared/tests -v`
 y `python -m unittest discover -s backend/connectors/aws/tests -v`.
+
 ## Conector de métricas AWS (#22)
 
 `backend.connectors.aws.discover.discover(connection, *, client_factory, catalog=None)`
@@ -65,6 +66,7 @@ Ejecutar las pruebas simuladas, sin cuenta AWS:
 ```bash
 python -m unittest discover -s backend/connectors/aws/tests -v
 ```
+
 ## Conexión AWS (preparación)
 
 `connectors/aws/auth.py` prepara el enlace de CloudFormation y valida el acceso al rol con STS.
@@ -107,6 +109,7 @@ Notas del catálogo (`backend/catalog/`):
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```
+
 ## Conector Supabase
 
 `connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (sin usar el endpoint directo con `service_role`):
@@ -120,6 +123,7 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
 ```
+
 ## Evaluador de alertas (avance)
 
 Desde la raíz, ejecuta `python -m unittest discover -s backend/functions/alerts/tests -v`.
@@ -150,6 +154,7 @@ consultarla. Una revisión nueva de una regla inicia una condición nueva; una e
 no resuelve una alerta anterior. El adaptador de observabilidad debe registrar los resultados no
 evaluables y los errores sin incluir secretos. Un reintento puede consultar de nuevo al proveedor antes
 de detectar un resultado previamente guardado.
+
 ## Costos AWS (Cost Explorer + caché TTL)
 
 `connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
@@ -160,6 +165,7 @@ Para correr las pruebas unitarias simuladas desde la raíz (Python 3.12):
 python -m pip install boto3 pyyaml jsonschema
 PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 ```
+
 ## La API (`backend/functions/api/`)
 
 Sirve las rutas de `contract/openapi.yaml`. Los datos de proveedores salen de `contract/fixtures/` (sello `demo`); las

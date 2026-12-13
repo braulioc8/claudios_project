@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_DELETE = _serve
 
-    def do_OPTIONS(self) -> None:   # in AWS, API Gateway answers the preflight
+    def do_OPTIONS(self) -> None:   # in AWS, API Gateway adds these headers
         self._send(204, {"access-control-allow-methods": "GET,POST,PUT,DELETE",
                          "access-control-allow-headers": "content-type,x-claudios-key"}, b"")
 

@@ -31,6 +31,7 @@ La plantilla `connect-role.yaml` acepta el ARN del rol concreto de la aplicació
 podría detener una consulta en curso de la cuenta conectada. Esta diferencia respecto a la propuesta
 #28 requiere revisión con el responsable de Conexiones. La plantilla y la política de sesión no se
 han validado aún mediante despliegue real.
+
 ## Sin gastar dinero
 
 Despliega solo en una cuenta de AWS con el **plan Free**: según AWS no genera cobros mientras no se pase al plan Paid ni

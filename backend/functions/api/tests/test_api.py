@@ -104,6 +104,10 @@ class ApiTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             App(MemoryStore(), "")
 
+    def test_the_browser_preflight_needs_no_key(self):
+        for path in ("/services", "/alert-rules", "/simulate"):
+            self.assertEqual(self.call("OPTIONS", path), (204, None))
+
     def test_addresses_are_hidden_without_the_key(self):
         self.call("POST", "/alert-rules", RULE, KEY)
         self.assertEqual(self.call("GET", "/alert-rules")[1][0]["notify"], [])
