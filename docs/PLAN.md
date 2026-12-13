@@ -30,7 +30,7 @@ claro qué pasa y qué revisar.
 ```
 Navegador (React)  --> API Gateway --> Lambda "api" --> conectores --> AWS (rol de solo lectura en la cuenta del usuario)
   en Amplify Hosting                       |                      \-> Supabase (OAuth)   \-> Google/Firebase (OAuth)
-  con login de Cognito                     |-> DynamoDB (conexiones, reglas, alertas, tableros, caché con TTL)
+  (escritura con clave x-claudios-key)     |-> DynamoDB (conexiones, reglas, alertas, tableros, caché con TTL)
                                            |-> Secrets Manager (tokens OAuth cifrados)
                                            \-> Bedrock (asistente que consulta nuestra propia API)
 EventBridge Scheduler (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo) + DynamoDB
@@ -62,8 +62,9 @@ Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nues
 - **Asistente de IA:** chat con Bedrock (Converse con herramientas) que consulta nuestra propia API: "¿por qué subió
   mi factura?", "¿qué falló a las 3 pm?". Si el jurado valora el "toolkit de integración" del reto (probablemente
   el Agent Toolkit for AWS / AWS MCP Server), se integra aquí; hay que confirmarlo en el Discord del evento.
-- **Login:** Cognito con los usuarios del equipo. Los visitantes ven el espacio de demo; conectar cuentas, crear
-  reglas y simular incidentes exige iniciar sesión.
+- **Autenticación y escritura:** la lectura del tablero de demo es pública; conectar cuentas, cambiar reglas o simular
+  incidentes exige la clave compartida del equipo en el encabezado `x-claudios-key` (se sustituyó Cognito para
+  `v0.1.0`; los correos en `notify` también se ocultan al público sin la clave).
 
 **Tecnologías:** tablero en React + TypeScript (Vite); backend en Python 3.12 con boto3 en Lambda; infraestructura en
 AWS SAM; región `us-east-2`. Razones y alternativas en [`decisions/0004-tecnologias.md`](decisions/0004-tecnologias.md).
@@ -138,7 +139,7 @@ antes; todo lo demás arranca en paralelo contra las fixtures.
 | T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 | #14 |
 | T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 | #15 |
 | T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 | #13 |
-| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 | #10 |
+| T16 | Sustituido en `v0.1.0`: escritura protegida con `x-claudios-key` en lugar de Cognito (ver `README.md`) | plataforma | aws | 2 | T1 | #10, #51 |
 | T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 | #14 |
 | T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 | #11 |
 | T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 | #14 |
