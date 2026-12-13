@@ -8,12 +8,13 @@ import hashlib
 import json
 import secrets
 from datetime import datetime, timezone
-from typing import Any, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlencode, urlsplit
 
 SUPABASE_AUTHORIZE_URL = "https://api.supabase.com/v1/oauth/authorize"
 SUPABASE_TOKEN_URL = "https://api.supabase.com/v1/oauth/token"
 SUPABASE_PROJECTS_URL = "https://api.supabase.com/v1/projects"
+REQUIRED_OAUTH_SCOPES: tuple[str, ...] = ("projects:read", "analytics:read")
 
 
 class SupabaseAuthError(RuntimeError):
@@ -75,7 +76,10 @@ class TokenSecretStore(Protocol):
 
 
 class InMemoryOAuthStateStore:
-    """Ephemeral OAuth state store for local runs and unit tests."""
+    """Ephemeral OAuth state store for local tests and single-process runs only.
+
+    Do NOT use across deployed Lambda instances or cold starts; use DynamoDBOAuthStateStore.
+    """
 
     def __init__(self) -> None:
         self._pending: dict[tuple[str, str], str] = {}
@@ -88,6 +92,81 @@ class InMemoryOAuthStateStore:
         if key not in self._pending:
             raise SupabaseAuthError("invalid_state", "Invalid or expired OAuth state")
         return self._pending.pop(key)
+
+
+class DynamoDBOAuthStateStore:
+    """Shared DynamoDB OAuth/PKCE state store with TTL and atomic single-use consume."""
+
+    def __init__(
+        self,
+        client: Any,
+        table_name: str,
+        *,
+        pk_attr: str = "pk",
+        ttl_attr: str = "ttl",
+        ttl_seconds: int = 600,
+        key_prefix: str = "oauth#supabase#",
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not table_name or not pk_attr or not ttl_attr or not key_prefix:
+            raise ValueError("table_name, pk_attr, ttl_attr and key_prefix are required")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds < 60:
+            raise ValueError("ttl_seconds must be an integer >= 60")
+        self._client = client
+        self._table_name = table_name
+        self._pk_attr = pk_attr
+        self._ttl_attr = ttl_attr
+        self._ttl_seconds = ttl_seconds
+        self._key_prefix = key_prefix
+        self._now_fn = now_fn
+
+    def _item_key(self, workspace: str, state: str) -> str:
+        return f"{self._key_prefix}{workspace}#{state}"
+
+    def _now_epoch(self) -> int:
+        moment = self._now_fn() if self._now_fn is not None else datetime.now(timezone.utc)
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise ValueError("now_fn must return a timezone-aware datetime")
+        return int(moment.astimezone(timezone.utc).timestamp())
+
+    def create_pending(self, workspace: str, state: str, code_verifier: str) -> None:
+        expires_at = self._now_epoch() + self._ttl_seconds
+        try:
+            self._client.put_item(
+                TableName=self._table_name,
+                Item={
+                    self._pk_attr: {"S": self._item_key(workspace, state)},
+                    "code_verifier": {"S": code_verifier},
+                    self._ttl_attr: {"N": str(expires_at)},
+                },
+                ConditionExpression="attribute_not_exists(#pk)",
+                ExpressionAttributeNames={"#pk": self._pk_attr},
+            )
+        except Exception:
+            raise RuntimeError("DynamoDB OAuth state write failed") from None
+
+    def consume_pending(self, workspace: str, state: str) -> str:
+        now_epoch = self._now_epoch()
+        try:
+            response = self._client.delete_item(
+                TableName=self._table_name,
+                Key={self._pk_attr: {"S": self._item_key(workspace, state)}},
+                ConditionExpression="attribute_exists(#pk) AND #ttl > :now",
+                ExpressionAttributeNames={"#pk": self._pk_attr, "#ttl": self._ttl_attr},
+                ExpressionAttributeValues={":now": {"N": str(now_epoch)}},
+                ReturnValues="ALL_OLD",
+            )
+        except Exception as exc:
+            error_code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+            if error_code == "ConditionalCheckFailedException":
+                raise SupabaseAuthError("invalid_state", "Invalid or expired OAuth state") from None
+            raise RuntimeError("DynamoDB OAuth state consume failed") from None
+
+        attrs = response.get("Attributes") or {}
+        verifier = attrs.get("code_verifier", {}).get("S")
+        if not isinstance(verifier, str) or not verifier:
+            raise SupabaseAuthError("invalid_state", "Invalid or expired OAuth state")
+        return verifier
 
 
 class InMemoryTokenSecretStore:
@@ -319,6 +398,22 @@ def _pick_project(projects: list[dict[str, Any]], project_ref: str | None) -> tu
     return ref, str(first.get("name") or ref)
 
 
+def _validate_granted_scopes(
+    raw_scope: Any,
+    *,
+    required_scopes: Sequence[str] = REQUIRED_OAUTH_SCOPES,
+) -> str | None:
+    granted_str = raw_scope if isinstance(raw_scope, str) else None
+    if required_scopes:
+        granted_set = set(granted_str.split()) if granted_str else set()
+        if not set(required_scopes).issubset(granted_set):
+            raise SupabaseAuthError(
+                "insufficient_scope",
+                "Supabase OAuth grant is missing required scopes: projects:read, analytics:read",
+            )
+    return granted_str
+
+
 def handle_callback(
     *,
     workspace: str,
@@ -330,12 +425,13 @@ def handle_callback(
     http_client: HttpClient,
     connection_id: str,
     project_ref: str | None = None,
+    required_scopes: Sequence[str] = REQUIRED_OAUTH_SCOPES,
     error: str | None = None,
     error_description: str | None = None,
     redirect_uri: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Complete OAuth callback, encrypt tokens and grant scope in secret_store, and return Connection."""
+    """Complete OAuth callback, validate scopes/grant, encrypt tokens, and return Connection."""
     del error_description  # Keep auth errors sanitized without raw upstream messages.
     if not workspace or not connection_id:
         raise ValueError("authenticated workspace and connection_id are required")
@@ -363,6 +459,7 @@ def handle_callback(
         config=config,
         http_client=http_client,
     )
+    stored_scope = _validate_granted_scopes(tokens.get("scope"), required_scopes=required_scopes)
     granted_refs = _parse_project_refs(tokens.get("project_refs"))
     if granted_refs is not None and project_ref is not None and project_ref not in granted_refs:
         raise SupabaseAuthError(
@@ -380,8 +477,6 @@ def handle_callback(
             raise SupabaseAuthError("no_projects", "No accessible Supabase projects granted")
 
     selected_ref, project_name = _pick_project(projects, project_ref)
-    raw_scope = tokens.get("scope")
-    stored_scope = raw_scope if isinstance(raw_scope, str) else None
 
     secret_store.store_tokens(
         workspace,
@@ -415,6 +510,7 @@ def refresh_access_token(
     config: SupabaseOAuthConfig,
     secret_store: TokenSecretStore,
     http_client: HttpClient,
+    required_scopes: Sequence[str] = REQUIRED_OAUTH_SCOPES,
     now: datetime | None = None,
 ) -> str:
     """Refresh an expired Supabase OAuth access token using the stored refresh_token."""
@@ -464,8 +560,10 @@ def refresh_access_token(
         if "project_refs" in payload
         else stored.get("project_refs")
     )
-    raw_scope = payload.get("scope")
-    refreshed_scope = raw_scope if isinstance(raw_scope, str) else stored.get("scope")
+    if "scope" in payload:
+        refreshed_scope = _validate_granted_scopes(payload.get("scope"), required_scopes=required_scopes)
+    else:
+        refreshed_scope = stored.get("scope")
     new_refresh = payload.get("refresh_token")
     stored_refresh_next = new_refresh if isinstance(new_refresh, str) and new_refresh else stored_refresh
 

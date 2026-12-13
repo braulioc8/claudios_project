@@ -100,19 +100,19 @@ _ERROR_LOG_RE = re.compile(r"\b(?:error|fatal|exception|critical|5\d{2})\b", re.
 _WARN_LOG_RE = re.compile(r"\b(?:warn|warning|429|timeout|4\d{2})\b", re.IGNORECASE)
 
 _FIXED_LOGS_SQL_DATABASE = (
-    "select timestamp, event_message, id, 'postgres_logs' as source "
-    "from postgres_logs order by timestamp desc limit 500"
+    "select timestamp, event_message, id, source, severity_text "
+    "from logs where source = 'postgres_logs' "
+    "order by timestamp desc limit 500"
 )
 _FIXED_LOGS_SQL_API = (
-    "select timestamp, event_message, id, 'edge_logs' as source "
-    "from edge_logs order by timestamp desc limit 500"
+    "select timestamp, event_message, id, source, severity_text "
+    "from logs where source = 'edge_logs' "
+    "order by timestamp desc limit 500"
 )
 _FIXED_LOGS_SQL_ALL = (
-    "select timestamp, event_message, id, source from ("
-    "select timestamp, event_message, id, 'postgres_logs' as source from postgres_logs "
-    "union all "
-    "select timestamp, event_message, id, 'edge_logs' as source from edge_logs"
-    ") order by timestamp desc limit 500"
+    "select timestamp, event_message, id, source, severity_text "
+    "from logs where source in ('postgres_logs', 'edge_logs') "
+    "order by timestamp desc limit 500"
 )
 
 
@@ -247,6 +247,11 @@ def parse_prometheus_text(text: str) -> list[dict[str, Any]]:
             for k, v in _PROM_LABEL_RE.findall(raw_labels):
                 labels[k] = v.replace('\\"', '"').replace("\\\\", "\\")
         samples.append({"metric": metric_name, "labels": labels, "value": value})
+    if not samples:
+        raise SupabaseApiError(
+            "malformed_payload",
+            "Supabase Prometheus response contained no valid metric samples",
+        )
     return samples
 
 
@@ -479,14 +484,14 @@ def _log_service_from_source(source: Any) -> str:
 
 
 def _log_level(row: Mapping[str, Any], message: str) -> str:
-    explicit = row.get("level") or row.get("severity")
+    explicit = row.get("severity_text") or row.get("level") or row.get("severity")
     if isinstance(explicit, str):
-        low = explicit.lower()
-        if low in ("error", "err", "fatal", "critical"):
+        low = explicit.strip().lower()
+        if low in ("error", "err", "fatal", "critical", "panic", "alert", "emerg", "emergency"):
             return "error"
         if low in ("warn", "warning"):
             return "warn"
-        if low == "info":
+        if low in ("info", "information", "notice", "log", "debug"):
             return "info"
     status_code = row.get("status_code") or row.get("status")
     if isinstance(status_code, int) and not isinstance(status_code, bool):
@@ -577,11 +582,9 @@ def logs(
     if not isinstance(payload, Mapping) or payload.get("error"):
         raise SupabaseApiError("unavailable", "Supabase logs endpoint reported an error")
 
-    rows = payload.get("result")
-    if rows is None:
-        rows = []
-    if not isinstance(rows, list):
-        raise SupabaseApiError("unavailable", "Supabase logs result must be a list")
+    if "result" not in payload or not isinstance(payload.get("result"), list):
+        raise SupabaseApiError("malformed_payload", "Supabase logs response missing list 'result'")
+    rows = payload["result"]
 
     entries: list[tuple[int, dict[str, Any]]] = []
     for row in rows:

@@ -11,13 +11,15 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 
 import boto3
-from botocore.stub import Stubber
+from botocore.stub import ANY, Stubber
 from jsonschema import Draft202012Validator
 import yaml
 
 from backend.connectors.supabase import (
+    DynamoDBOAuthStateStore,
     InMemoryOAuthStateStore,
     InMemoryTokenSecretStore,
+    REQUIRED_OAUTH_SCOPES,
     SecretsManagerTokenStore,
     SupabaseApiError,
     SupabaseAuthError,
@@ -313,6 +315,127 @@ class SupabaseConnectorTests(unittest.TestCase):
             )
         self.assertEqual(expired.exception.code, "unauthorized")
 
+    def test_oauth_insufficient_scope_rejected_before_storing(self) -> None:
+        self.assertEqual(REQUIRED_OAUTH_SCOPES, ("projects:read", "analytics:read"))
+        for bad_scope_payload in (
+            {"access_token": "tok-partial", "scope": "projects:read"},
+            {"access_token": "tok-missing-scope"},
+        ):
+            state_store = InMemoryOAuthStateStore()
+            secret_store = InMemoryTokenSecretStore()
+            started = start_connect(workspace="ws-1", config=CONFIG, state_store=state_store)
+            state = parse_qs(urlsplit(started["url"]).query)["state"][0]
+            http = FakeHttpClient({
+                ("POST", "https://api.supabase.com/v1/oauth/token"): [
+                    (200, json.dumps(bad_scope_payload))
+                ]
+            })
+            with self.assertRaises(SupabaseAuthError) as caught:
+                handle_callback(
+                    workspace="ws-1",
+                    code="auth-code",
+                    state=state,
+                    config=CONFIG,
+                    state_store=state_store,
+                    secret_store=secret_store,
+                    http_client=http,
+                    connection_id="conn-sb-1",
+                    now=self.now,
+                )
+            self.assertEqual(caught.exception.code, "insufficient_scope")
+            # Must fail before calling /v1/projects or persisting tokens.
+            self.assertEqual(len(http.calls), 1)
+            with self.assertRaises(SupabaseAuthError):
+                secret_store.get_tokens("ws-1", "conn-sb-1")
+
+    def test_dynamodb_oauth_state_store_shared_two_instances(self) -> None:
+        ddb = boto3.client(
+            "dynamodb",
+            region_name="us-east-2",
+            aws_access_key_id="testing",
+            aws_secret_access_key="testing",
+        )
+        store_a = DynamoDBOAuthStateStore(ddb, "claudios-cache", now_fn=lambda: self.now)
+        store_b = DynamoDBOAuthStateStore(ddb, "claudios-cache", now_fn=lambda: self.now)
+        secret_store = InMemoryTokenSecretStore()
+        now_epoch = int(self.now.timestamp())
+        http = FakeHttpClient({
+            ("POST", "https://api.supabase.com/v1/oauth/token"): [
+                (
+                    200,
+                    json.dumps({
+                        "access_token": "sb-tok-ddb",
+                        "refresh_token": "sb-ref-ddb",
+                        "scope": "projects:read analytics:read",
+                    }),
+                )
+            ],
+            ("GET", "https://api.supabase.com/v1/projects"): [
+                (
+                    200,
+                    json.dumps([
+                        {
+                            "id": "abcdefghijklmnop",
+                            "name": "tienda-escolar",
+                            "region": "us-east-2",
+                            "status": "ACTIVE_HEALTHY",
+                        }
+                    ]),
+                )
+            ],
+        })
+
+        with Stubber(ddb) as stub:
+            stub.add_response(
+                "put_item",
+                {},
+                expected_params={
+                    "TableName": "claudios-cache",
+                    "Item": ANY,
+                    "ConditionExpression": "attribute_not_exists(#pk)",
+                    "ExpressionAttributeNames": {"#pk": "pk"},
+                },
+            )
+            started = start_connect(workspace="ws-1", config=CONFIG, state_store=store_a)
+            state = parse_qs(urlsplit(started["url"]).query)["state"][0]
+            delete_params = {
+                "TableName": "claudios-cache",
+                "Key": {"pk": {"S": f"oauth#supabase#ws-1#{state}"}},
+                "ConditionExpression": "attribute_exists(#pk) AND #ttl > :now",
+                "ExpressionAttributeNames": {"#pk": "pk", "#ttl": "ttl"},
+                "ExpressionAttributeValues": {":now": {"N": str(now_epoch)}},
+                "ReturnValues": "ALL_OLD",
+            }
+            stub.add_response(
+                "delete_item",
+                {"Attributes": {"code_verifier": {"S": "verifier-shared-from-a"}}},
+                expected_params=delete_params,
+            )
+            stub.add_client_error(
+                "delete_item",
+                service_error_code="ConditionalCheckFailedException",
+                expected_params=delete_params,
+            )
+
+            connection = handle_callback(
+                workspace="ws-1",
+                code="auth-code",
+                state=state,
+                config=CONFIG,
+                state_store=store_b,
+                secret_store=secret_store,
+                http_client=http,
+                connection_id="conn-sb-1",
+                now=self.now,
+            )
+            self.assertEqual(connection["status"], "connected")
+            self.assertEqual(http.calls[0]["data"]["code_verifier"], "verifier-shared-from-a")
+
+            with self.assertRaises(SupabaseAuthError) as replay:
+                store_b.consume_pending("ws-1", state)
+            self.assertEqual(replay.exception.code, "invalid_state")
+            stub.assert_no_pending_responses()
+
     def test_secrets_manager_token_store_botocore_stub(self) -> None:
         sm = boto3.client(
             "secretsmanager",
@@ -393,6 +516,7 @@ class SupabaseConnectorTests(unittest.TestCase):
                     200,
                     json.dumps({
                         "access_token": "tok-scoped",
+                        "scope": "projects:read analytics:read",
                         "project_refs": ["other-ref"],
                     }),
                 )
@@ -496,6 +620,92 @@ class SupabaseConnectorTests(unittest.TestCase):
         self.assertEqual(series[0]["points"], [{"t": "2026-12-12T18:00:00Z", "v": 12.0}])
         self.assertEqual(series[0]["provenance"]["fetchedAt"], "2026-12-12T18:00:00Z")
 
+        # Completely malformed or empty Prometheus payload raises explicit malformed_payload error.
+        for bad_prom in ("", "# comment only\nbroken_line_without_value\npg_nan NaN"):
+            with self.assertRaises(SupabaseApiError) as bad_parse:
+                parse_prometheus_text(bad_prom)
+            self.assertEqual(bad_parse.exception.code, "malformed_payload")
+
+        bad_http = FakeHttpClient({("GET", metrics_url): [(200, "broken_line\npg_inf +Inf")]})
+        with self.assertRaises(SupabaseApiError) as bad_query:
+            query(
+                [
+                    {
+                        "connectionId": "conn-sb-1",
+                        "service": "supabase/database",
+                        "metric": "pg_stat_database_numbackends",
+                        "stat": "Average",
+                    }
+                ],
+                self.now - timedelta(hours=1),
+                self.now,
+                connections={"conn-sb-1": self.connection},
+                token_provider=lambda _conn: "tok",
+                http_client=bad_http,
+                now=self.now,
+            )
+        self.assertEqual(bad_query.exception.code, "malformed_payload")
+
+    def test_discover_401_refreshes_access_token_and_retries(self) -> None:
+        secret_store = InMemoryTokenSecretStore()
+        secret_store.store_tokens(
+            "ws-1",
+            "conn-sb-1",
+            {
+                "access_token": "expired-tok",
+                "refresh_token": "ref-valid",
+                "scope": "projects:read analytics:read",
+                "project_ref": "abcdefghijklmnop",
+            },
+        )
+        http = FakeHttpClient({
+            ("GET", "https://api.supabase.com/v1/projects"): [
+                (401, "{}"),
+                (
+                    200,
+                    json.dumps([
+                        {
+                            "id": "abcdefghijklmnop",
+                            "name": "tienda-escolar",
+                            "region": "us-east-2",
+                            "status": "ACTIVE_HEALTHY",
+                        }
+                    ]),
+                ),
+            ],
+            ("POST", "https://api.supabase.com/v1/oauth/token"): [
+                (
+                    200,
+                    json.dumps({
+                        "access_token": "fresh-tok",
+                        "refresh_token": "ref-next",
+                        "expires_in": 3600,
+                    }),
+                )
+            ],
+        })
+
+        with self.assertRaises(SupabaseApiError) as expired:
+            discover(
+                self.connection,
+                access_token=secret_store.get_tokens("ws-1", "conn-sb-1")["access_token"],
+                http_client=http,
+                now=self.now,
+            )
+        self.assertEqual(expired.exception.code, "unauthorized")
+
+        fresh = refresh_access_token(
+            workspace="ws-1",
+            connection_id="conn-sb-1",
+            config=CONFIG,
+            secret_store=secret_store,
+            http_client=http,
+            now=self.now,
+        )
+        services = discover(self.connection, access_token=fresh, http_client=http, now=self.now)
+        self.assertEqual(len(services), 2)
+        self.assertEqual(services[0]["health"], "ok")
+
     def test_prometheus_metrics_and_single_scrape_query(self) -> None:
         samples = parse_prometheus_text(PROMETHEUS_SAMPLE)
         self.assertEqual(len(samples), 6)
@@ -582,19 +792,23 @@ class SupabaseConnectorTests(unittest.TestCase):
                             {
                                 "timestamp": "2026-12-12T17:41:40Z",
                                 "source": "postgres_logs",
-                                "event_message": "connection authorized: user=admin@example.com database=postgres",
+                                "severity_text": "ERROR",
+                                "event_message": "connection reset by peer",
                             },
                             {
                                 "timestamp": "2026-12-12T17:50:02Z",
                                 "source": "edge_logs",
-                                "status_code": 429,
-                                "event_message": "POST /rest/v1/orders 429 Too Many Requests (apikey=sb_secret_1234567890abcdef)",
+                                "severity_text": "WARNING",
+                                "event_message": "POST /rest/v1/orders upstream retry (apikey=sb_secret_1234567890abcdef)",
                             },
                         ],
                         "error": None,
                     }),
                 ),
+                (200, json.dumps({"result": [], "error": None})),
                 (200, json.dumps({"result": None, "error": "invalid SQL query"})),
+                (200, json.dumps({"result": None, "error": None})),
+                (200, json.dumps({"error": None})),
                 (200, "not-valid-json"),
                 (
                     200,
@@ -609,21 +823,43 @@ class SupabaseConnectorTests(unittest.TestCase):
         entries = logs(self.connection, access_token="tok", http_client=http, now=self.now)
         self.assertEqual([], list(_schema_validator("LogEntry", is_list=True).iter_errors(entries)))
         self.assertEqual(len(entries), 2)
-        self.assertIn("sql", http.calls[0]["params"])
-        self.assertIn("limit 500", http.calls[0]["params"]["sql"])
+        sql_all = http.calls[0]["params"]["sql"]
+        self.assertIn("from logs where source in ('postgres_logs', 'edge_logs')", sql_all)
+        self.assertIn("severity_text", sql_all)
+        self.assertIn("order by timestamp desc limit 500", sql_all)
         self.assertEqual(entries[0]["service"], "supabase/api")
         self.assertEqual(entries[0]["level"], "warn")
         self.assertEqual(
             entries[0]["message"],
-            "POST /rest/v1/orders 429 Too Many Requests (apikey=[redacted])",
+            "POST /rest/v1/orders upstream retry (apikey=[redacted])",
         )
         self.assertEqual(entries[1]["service"], "supabase/database")
-        self.assertNotIn("admin@example.com", entries[1]["message"])
+        # severity_text=ERROR must not degrade to info even when message has no error keyword.
+        self.assertEqual(entries[1]["level"], "error")
 
-        # JSON error inside HTTP 200, malformed JSON, and invalid timestamp all raise SupabaseApiError.
-        for _ in range(3):
-            with self.assertRaises(SupabaseApiError):
+        # Empty list result on filtered query is valid and sends WHERE source = 'edge_logs'.
+        empty_entries = logs(
+            self.connection,
+            access_token="tok",
+            http_client=http,
+            service="supabase/api",
+            lookback_minutes=30,
+            now=self.now,
+        )
+        self.assertEqual(empty_entries, [])
+        self.assertIn("from logs where source = 'edge_logs'", http.calls[1]["params"]["sql"])
+
+        # JSON error, null/missing result, malformed JSON, and invalid timestamp all raise SupabaseApiError.
+        for expected_code in (
+            "unavailable",
+            "malformed_payload",
+            "malformed_payload",
+            "unavailable",
+            "unavailable",
+        ):
+            with self.assertRaises(SupabaseApiError) as err:
                 logs(self.connection, access_token="tok", http_client=http, now=self.now)
+            self.assertEqual(err.exception.code, expected_code)
 
         with self.assertRaises(ValueError):
             logs(self.connection, access_token="tok", http_client=http, lookback_minutes=1500, now=self.now)

@@ -33,11 +33,13 @@ Notas del catálogo (`backend/catalog/`):
 
 ## Conector Supabase
 
-`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (`projects:read` y `analytics:read`, sin usar el endpoint directo con `service_role`), `state` de un solo uso, validación estricta de `redirect_uri`, persistencia/verificación de `scope` y `project_refs` concedidos y renovación con `refresh_access_token()`. Nota: el acceso granular por proyecto (*scoped access*) figura en *public alpha* (8-dic-2026) y requiere verificar scopes (`analytics:read` vs `analytics_logs_read`) al probar la OAuth App real.
+`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (sin usar el endpoint directo con `service_role`):
 
-- **Métricas (`query`):** el endpoint Prometheus devuelve una captura puntual (sin rango histórico `from`/`to`), por lo que cada serie devuelve un único punto fechado con `fetchedAt` y hace como máximo 1 scrape por proyecto (límite de 10 req/min); además, Metrics no está incluido en Free (verificado con errores `402`/`403`).
-- **Logs (`logs`):** usa SQL fijo y acotado (`LIMIT 500`) con ventana máxima de 24 horas, verifica el campo `error` dentro de respuestas HTTP 200 y redacta secretos/correos.
-- **Costos (`costs`):** devuelve `[]` por defecto si no se configura tarifa verificada de plan; si se configura `plan_monthly_usd`, emite la tarifa base marcada como `estimated` (sin incluir excedentes por uso).
+- **OAuth, `state` compartido y scopes:** `DynamoDBOAuthStateStore` guarda `state` + `code_verifier` con TTL y consumo atómico en DynamoDB (`pk`/`ttl` compartido con `#10`); `InMemoryOAuthStateStore` es solo para pruebas locales y no debe usarse entre instancias Lambda. `handle_callback()` valida `redirect_uri`, consume `state` incluso ante `access_denied`, exige el grant de `projects:read` y `analytics:read` (`REQUIRED_OAUTH_SCOPES`) y respeta `project_refs`. Nota: `analytics_logs_read` aplica solo a tokens de permisos finos (*fine-grained*), no es un scope OAuth equivalente; además, *scoped access* sigue en *public alpha* (8-dic-2026) y falta validarlo con una OAuth App real.
+- **Métricas (`query`):** el endpoint Prometheus devuelve una captura puntual (sin rango histórico `from`/`to`), por lo que cada serie incluye un único punto fechado con `fetchedAt`, falla con `malformed_payload` si no hay ninguna muestra válida y hace máximo 1 scrape por proyecto por llamada. Metrics no está incluido en el plan Free (`402`/`403`).
+- **Logs (`logs`):** consulta la tabla unificada `logs` (`FROM logs WHERE source ...`) seleccionando `severity_text`, acotada a `<= 24 h` y `LIMIT 500`; falla explícitamente ante `error` en HTTP 200 o `result` ausente/`null`, y redacta secretos/correos.
+- **Costos (`costs`):** devuelve `[]` por defecto; solo emite `estimated` si se configura explícitamente `plan_monthly_usd` (tarifa base, sin excedentes).
+- **Integración con Plataforma (`#10`):** al integrar las rutas reales, `#10` debe inyectar `DynamoDBOAuthStateStore` (tabla caché `pk`/`ttl`), invocar `refresh_access_token()` al expirar el token o recibir `SupabaseApiError(code="unauthorized")`, y cachear con TTL entre peticiones para respetar el límite global de 10 scrapes/min por proyecto.
 
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
