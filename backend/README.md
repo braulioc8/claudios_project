@@ -76,6 +76,16 @@ Notas del catálogo (`backend/catalog/`):
 - `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
 - `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
 
+## Costos AWS (Cost Explorer + caché TTL)
+
+`connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
+
+Para correr las pruebas unitarias simuladas desde la raíz (Python 3.12):
+
+```bash
+python -m pip install boto3 pyyaml jsonschema
+PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
+```
 ## La API (`backend/functions/api/`)
 
 Sirve las rutas de `contract/openapi.yaml`. Los datos de proveedores salen de `contract/fixtures/` (sello `demo`); las
