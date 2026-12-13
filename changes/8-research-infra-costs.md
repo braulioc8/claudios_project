@@ -1,0 +1,1 @@
+Se documenta cuánto cuesta la infraestructura de Claudios en AWS (`~$0.60–$1.50 USD` por semana de demo en cuenta Paid, `$0.00` sobre créditos en Free) y los umbrales de AWS Budgets recomendados (`$1` y `$5 USD`).
