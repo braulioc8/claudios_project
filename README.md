@@ -19,14 +19,15 @@ pequeños pierden tiempo cada día en eso.
 ## La solución
 
 1. **Conectas una cuenta en un clic.** En AWS, un enlace de CloudFormation crea en tu cuenta un rol de solo lectura:
-   nunca pedimos llaves. Supabase y Firebase se conectan con OAuth.
-2. **El tablero se arma solo.** Descubre los servicios que realmente usas y muestra, para cada uno, las métricas que
-   importan con nombres claros, su salud y lo que llevas gastado en el mes.
-3. **Ves todo y fijas lo tuyo.** Cualquier métrica de cualquier servicio está a mano; fijas en tu tablero lo que te
-   importa.
-4. **Alertas en lenguaje claro.** Defines reglas sobre cualquier métrica o sobre el gasto del mes y te llega un correo
-   que dice qué pasó y qué revisar.
-5. **Un asistente que entiende tu cuenta.** Preguntas "¿por qué subió mi factura?" o "¿qué falló a las 3 pm?".
+   nunca pedimos llaves. Supabase y Firebase se conectan con OAuth de lectura.
+2. **Descubrimiento sin armar paneles a mano.** Detecta los servicios que usas y muestra, en una sola pantalla, su
+   salud, métricas principales con nombres claros en español y el gasto del mes por servicio (métricas de Supabase
+   sujetas a disponibilidad del plan).
+3. **Ves todo y fijas lo tuyo.** Puedes consultar métricas de cualquier servicio y fijar en el tablero las que te importan.
+4. **Alertas en lenguaje claro.** Defines reglas sobre métricas o sobre el gasto del mes y recibes un correo que dice
+   qué pasó y qué revisar.
+5. **Asistente que consulta tu propia API.** Preguntas "¿por qué subió mi factura?" o "¿qué falló a las 3 pm?" sobre
+   los datos reales de tus cuentas conectadas.
 
 Cada dato muestra de dónde viene (real, estimado o de demostración) y cuándo se obtuvo.
 

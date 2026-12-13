@@ -21,9 +21,13 @@ para los servicios más usados (Lambda, API Gateway, DynamoDB, S3, EC2, RDS, SQS
 con nombre claro y un umbral de alerta sugerido. El resto aparece con una vista genérica. Cualquier métrica se puede
 fijar en el tablero.
 
-**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** Porque el nuestro (1) se arma solo con lo que
-usas, (2) junta salud y costo de cada servicio, (3) junta varias cuentas y proveedores, y (4) explica en español
-claro qué pasa y qué revisar.
+**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** CloudWatch ya descubre los servicios que usas
+con paneles automáticos gratuitos y CloudWatch Omni integra cuentas y otras nubes; Datadog y Grafana también cubren
+Supabase e incluyen asistentes con IA (ver [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md),
+#9). Lo que nuestro tablero aporta, sin afirmar exclusividad ni exigir armar cada panel a mano, es **una sola
+pantalla de solo lectura pensada para estudiantes y equipos pequeños**: reúne AWS, Supabase y Firebase en un mismo
+lugar, junta salud y costo por servicio con nombres simples en español, indica qué revisar ante fallos y marca en
+cada dato si es `real`, `estimated` o `demo`.
 
 ## 2. Arquitectura
 
@@ -150,14 +154,21 @@ revisión contra `docs/knowledge/competencia.md`.
 ## 6. La demo y el video (5 minutos como máximo; pasarse descalifica)
 
 1. El problema en 20 segundos: la consola de AWS, diez pestañas, una factura sorpresa.
-2. Conecto mi cuenta de AWS en un clic; aparecen solos los servicios que uso, con salud y costo.
-3. Abro un servicio: métricas con nombres claros; fijo una en mi tablero.
-4. Supabase y Firebase en el mismo tablero.
+2. Conecto mi cuenta de AWS en un clic; aparecen en la misma vista los servicios que uso con su salud y su costo.
+3. Abro un servicio: métricas con nombres simples en español; fijo una en mi tablero.
+4. Supabase y Firebase en la misma pantalla (mostrando solo las capacidades realmente verificadas según el plan; sin
+   prometer métricas de Supabase en plan Free si el endpoint no las entrega).
 5. Aprieto "simular incidente": los errores suben en vivo, salta la alerta y llega el correo.
-6. Le pregunto al asistente qué pasó.
+6. Le pregunto al asistente qué pasó y qué revisar.
 7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
 
 La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
+
+> **Criterios del guion (#9, [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md)):**
+> al responder «¿por qué no un dashboard de CloudWatch?», enfocarse en que juntamos en una sola pantalla simple lo que
+> sale de AWS (Supabase y Firebase) junto con el costo de cada servicio, en solo lectura y con nombres claros. **Evitar**
+> afirmar que somos los únicos que descubrimos servicios automáticamente, que ninguna otra herramienta junta proveedores
+> o tiene IA, o competir por precio frente a los planes gratuitos existentes para estudiantes.
 
 ## 7. Lo que ya existía
 
