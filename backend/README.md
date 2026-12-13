@@ -162,15 +162,25 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 ```
 ## La API (`backend/functions/api/`)
 
-Sirve las rutas de `contract/openapi.yaml`. Los datos de proveedores salen de `contract/fixtures/` (sello `demo`); las
-reglas de alerta y el tablero se guardan en DynamoDB, y mientras no haya nada guardado se devuelven los de ejemplo.
-Conectar cuentas, simular incidentes y el asistente responden 501 hasta que existan.
+Sirve las rutas de `contract/openapi.yaml`:
+
+- **Sin cuentas de AWS conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
+- **Con al menos una,** todo es real (`aws.py` llama a los conectores) y los ejemplos desaparecen: nunca se mezclan. Si
+  AWS falla, la ruta responde 502 con el motivo, no datos de ejemplo. `GET /alerts` queda vacía hasta el evaluador (#31).
+- **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
+  nunca salen por la API.
+- **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
+- **Responden 501** hasta que existan: conectar Supabase y Firebase, simular incidentes y el asistente.
+
+Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
+el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.
 
 ```bash
-pip install -r backend/requirements.txt pyyaml jsonschema
+pip install -r backend/requirements.txt pyyaml jsonschema "moto[dynamodb]"
 PYTHONPATH=. python -m unittest discover -s backend/functions/api/tests -v
 python -m backend.functions.api.local   # http://localhost:3001, sin AWS; clave de escritura: local
 ```
 
 Para ver el tablero contra ella: `VITE_API_URL=http://localhost:3001`. Las rutas que cambian algo exigen el encabezado
-`x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify`.
+`x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify` y `GET /costs` solo
+acepta el mes en curso, porque AWS cobra cada periodo nuevo.

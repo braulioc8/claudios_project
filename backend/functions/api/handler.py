@@ -6,10 +6,15 @@ import functools
 import json
 import logging
 import os
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import unquote
 
+from backend.connectors.aws.auth import AwsConnectConfig
+from backend.connectors.aws.costs import DynamoDBCostCache
+
 from .app import App
+from .aws import AwsAccounts
+from .connections import DynamoConnectionStore
 from .store import DynamoStore
 
 log = logging.getLogger(__name__)
@@ -18,9 +23,23 @@ log = logging.getLogger(__name__)
 @functools.cache
 def _app() -> App:
     import boto3
+    from botocore.config import Config
 
-    store = DynamoStore(boto3.client("dynamodb"), os.environ["TABLE_NAME"], os.environ["WORKSPACE"])
-    return App(store, os.environ["WRITE_KEY"])
+    table, workspace = os.environ["TABLE_NAME"], os.environ["WORKSPACE"]
+    dynamo = boto3.client("dynamodb")
+    config = Config(connect_timeout=3, read_timeout=10, retries={"total_max_attempts": 2})
+
+    def client(service: str, region: str | None = None, credentials: Mapping[str, Any] | None = None) -> Any:
+        keys = {"aws_access_key_id": credentials["AccessKeyId"], "aws_secret_access_key": credentials["SecretAccessKey"],
+                "aws_session_token": credentials["SessionToken"]} if credentials else {}
+        return boto3.client(service, region_name=region, config=config, **keys)
+
+    template = os.environ.get("CONNECT_TEMPLATE_URL")
+    aws = AwsAccounts(workspace=workspace, store=DynamoConnectionStore(dynamo, table), client=client,
+                      cost_cache=DynamoDBCostCache(dynamo, os.environ["CACHE_TABLE_NAME"]),
+                      connect=AwsConnectConfig(os.environ["AWS_REGION"], template, os.environ["PRINCIPAL_ARN"])
+                      if template else None)
+    return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"], aws)
 
 
 def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:

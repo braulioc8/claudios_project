@@ -12,6 +12,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional address that receives the alerts (it must confirm the subscription).
+  ConnectTemplateUrl:
+    Type: String
+    Default: ''
+    Description: HTTPS address in S3 of connect-role.yaml. Without it, AWS accounts cannot be connected.
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
@@ -49,12 +53,21 @@ Resources:
           TABLE_NAME: !Ref AppTable
           WORKSPACE: demo
           WRITE_KEY: !Ref WriteKey
+          CACHE_TABLE_NAME: !Ref CacheTable
+          CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
+          PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
       Policies:
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:DeleteItem]
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
               Resource: !GetAtt AppTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt CacheTable.Arn
+            - Effect: Allow   # the roles created by connect-role.yaml: their name starts with the stack's name
+              Action: sts:AssumeRole
+              Resource: arn:aws:iam::*:role/claudios-readonly-*
       Events:
         # One route: the service ids contain "/" and ":", so the function does the routing.
         Any:

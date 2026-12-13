@@ -1,11 +1,13 @@
 """Check request bodies against the shapes of contract/openapi.yaml before using them."""
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta
 import math
 import re
 from typing import Any
 
 STATS = ("Sum", "Average", "Minimum", "Maximum", "SampleCount", "p50", "p90", "p95", "p99")
+MAX_POINTS = 1500   # per series: keeps one public request from reading months of data
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -76,3 +78,34 @@ def metric_query(body: Any) -> list[dict[str, Any]]:
         _ref(ref)
     _need(_text(body.get("from")) and _text(body.get("to")), "La consulta necesita from y to.")
     return refs
+
+
+def _moment(value: Any) -> datetime:
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        moment = None
+    _need(moment is not None and moment.tzinfo is not None, "from y to deben ser fechas con hora y zona horaria.")
+    return moment
+
+
+def metric_range(body: dict[str, Any]) -> tuple[datetime, datetime, int]:
+    start, end, period = _moment(body.get("from")), _moment(body.get("to")), body.get("periodSeconds", 300)
+    _need(type(period) is int and period >= 60 and period % 60 == 0, "periodSeconds debe ser un múltiplo de 60.")
+    _need(start < end, "from debe ser anterior a to.")
+    _need((end - start).total_seconds() / period <= MAX_POINTS, "El rango es muy largo para ese periodSeconds.")
+    return start, end, period
+
+
+def cost_range(start: Any, end: Any) -> tuple[date, date]:
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise Invalid("Los costos necesitan from y to con la forma AAAA-MM-DD.") from None
+    _need(first <= last, "from no puede ser posterior a to.")
+    return first, last
+
+
+def is_current_month(first: date, last: date, today: date) -> bool:
+    """The month up to today, allowing for a browser whose date is one day away from UTC."""
+    return first == last.replace(day=1) and abs(last - today) <= timedelta(days=1)

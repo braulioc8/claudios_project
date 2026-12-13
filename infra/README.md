@@ -20,6 +20,12 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   us-east-2), que ya trae SAM y tus permisos: clona el repositorio, cambia a la rama y corre lo de arriba.
 - Para recibir alertas agrega `"AlertEmail=<correo>"` a `--parameter-overrides` y confirma el correo que llega.
 - Al terminar, `ApiUrl` es el valor de `VITE_API_URL`. Compruébala con `curl <ApiUrl>/services`.
+- Para poder conectar cuentas de AWS, sube la plantilla del rol a un bucket S3 y agrega su dirección a
+  `--parameter-overrides` como `"ConnectTemplateUrl=https://<bucket>.s3.us-east-2.amazonaws.com/connect-role.yaml"`:
+  `aws s3 cp connect-role.yaml s3://<bucket>/connect-role.yaml`. Para conectar la misma cuenta dueña del bucket debería
+  bastar un objeto privado (falta comprobarlo); para cuentas ajenas el objeto tiene que ser de lectura pública.
+- **Antes de conectar una cuenta a la demo:** sus servicios, métricas, costos del mes y registros (con datos sensibles
+  ocultos) quedan a la vista de cualquiera que tenga la URL.
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.
 
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
