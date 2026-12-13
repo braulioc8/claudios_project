@@ -16,3 +16,23 @@ Cada conector expone la misma interfaz: `discover(connection)`, `query(refs, fro
 permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resultados en las formas del contrato.
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
+
+## Registros de AWS (#33)
+
+`backend.connectors.aws.logs.logs(connection, *, client_factory, service=None,
+level=None, limit=50, now=None)` lee la última hora de CloudWatch Logs en las
+regiones configuradas y devuelve `LogEntry` ordenados del más reciente al más
+antiguo. Usa exclusivamente `DescribeLogGroups` y `FilterLogEvents`. Los
+mensajes pasan por `backend.shared.redaction.redact_message` antes de salir del
+adaptador. Los errores de AWS se normalizan sin exponer el detalle del proveedor;
+si una consulta no puede completarse, no se entrega una lista parcial.
+
+El llamador debe autorizar el workspace y la conexión antes de crear los
+clientes temporales; `client_factory(connection, region)` debe obtenerlos con
+`assume_connected` del #20. La ruta HTTP `/logs` pertenece a la API de #10.
+El adaptador limita el escaneo a 100 grupos y 100 páginas por consulta; si se
+supera un límite, falla explícitamente. `redact_message` es una última barrera:
+ningún proveedor debe registrar secretos deliberadamente.
+
+Pruebas sin cuenta AWS: `python -m unittest discover -s backend/shared/tests -v`
+y `python -m unittest discover -s backend/connectors/aws/tests -v`.
