@@ -30,3 +30,11 @@ Notas del catálogo (`backend/catalog/`):
 - Los `suggestedAlert` son valores sugeridos iniciales a cruzar con la investigación `#5`.
 - `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
 - `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
+
+## Conector Supabase
+
+`connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (`projects:read` y `analytics:read`, sin usar el endpoint directo con `service_role`), parseo Prometheus para métricas (`query` con un único scrape por proyecto), lectura de logs redactados (ventana máxima de 24 horas) y costos marcados como `estimated`.
+
+```bash
+PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
+```
