@@ -17,6 +17,35 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
+## Conector de métricas AWS (#22)
+
+`backend.connectors.aws.discover.discover(connection, *, client_factory, catalog=None)`
+descubre servicios con `ListMetrics` en las regiones de la conexión y obtiene su salud de
+`DescribeAlarms`. `backend.connectors.aws.metrics.list_service_metrics(connection,
+service_id, *, client_factory, catalog=None)` devuelve las métricas observadas de un
+servicio, con las curadas primero. `backend.connectors.aws.metrics.query(refs, from_dt,
+to_dt, period_seconds=300, *, connections, client_factory, catalog=None)` obtiene las
+series con `GetMetricData`.
+
+`client_factory(connection, region)` debe devolver un cliente CloudWatch autorizado con
+credenciales temporales. La API que invoca el conector debe comprobar el acceso a cada
+conexión antes de pasarla; `query` rechaza referencias a regiones no configuradas. Esta
+fábrica se conectará a `assume_connected` del #20 cuando se integre su PR. Si el catálogo
+del #21 está disponible se usa automáticamente; mientras tanto, se pueden inyectar sus
+funciones o usar etiquetas genéricas. La ruta HTTP y su autorización corresponden al #10.
+No hay llamadas a AWS al importar los módulos.
+
+CloudWatch aproxima la actividad de `RecentlyActive=PT3H`. Sin alarmas asociadas, la
+salud es `unknown`; `ALARM` prevalece sobre `INSUFFICIENT_DATA` (`warning`) y `OK`.
+Si falla una llamada o una página de datos está incompleta, la operación eleva el error
+en vez de devolver un resultado parcial como completo. Una serie consultada sin puntos
+sí se devuelve vacía. No se infiere `resourceCount` a partir del número de métricas.
+
+Ejecutar las pruebas simuladas, sin cuenta AWS:
+
+```bash
+python -m unittest discover -s backend/connectors/aws/tests -v
+```
 ## Conexión AWS (preparación)
 
 `connectors/aws/auth.py` prepara el enlace de CloudFormation y valida el acceso al rol con STS.
