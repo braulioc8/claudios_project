@@ -12,10 +12,10 @@ CONNECTION = {"id": "conn-example", "provider": "aws", "status": "connected",
 
 
 class FakeCatalog:
-    def build_metric_descriptor(self, connection_id, service_key, metric_name, *, dimensions, region):
+    def build_metric_descriptor(self, connection_id, service_key, metric_name, *, dimensions, region, stat=None):
         curated = metric_name == "Errors"
         return {"ref": {"connectionId": connection_id, "service": service_key,
-                        "metric": metric_name, "stat": "Sum" if curated else "Average",
+                        "metric": metric_name, "stat": stat or ("Sum" if curated else "Average"),
                         "dimensions": dimensions, "region": region},
                 "label": "Errores" if curated else metric_name,
                 "unit": "Count" if curated else "None", "curated": curated}
@@ -97,6 +97,23 @@ class TestQuery(unittest.TestCase):
         self.assertEqual(first_call["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"],
                          [{"Name": "FunctionName", "Value": "example"}])
         self.assertEqual(east.get_metric_data.call_args_list[1].kwargs["NextToken"], "more")
+
+    def test_forwards_requested_statistic_to_catalog_descriptor(self):
+        class RecordingCatalog(FakeCatalog):
+            def build_metric_descriptor(self, connection_id, service_key, metric_name, *,
+                                        dimensions, region, stat=None):
+                self.received_stat = stat
+                return super().build_metric_descriptor(connection_id, service_key, metric_name,
+                                                       dimensions=dimensions, region=region, stat=stat)
+
+        client = Mock()
+        client.get_metric_data.return_value = {"MetricDataResults": [
+            {"Id": "m0", "StatusCode": "Complete", "Timestamps": [], "Values": []}]}
+        catalog = RecordingCatalog()
+        query([{**self.ref, "stat": "Average"}], self.start, self.end,
+              connections={CONNECTION["id"]: CONNECTION},
+              client_factory=lambda *_: client, catalog=catalog, now=self.end)
+        self.assertEqual(catalog.received_stat, "Average")
 
     def test_rejects_incomplete_result_without_claiming_real_complete_series(self):
         client = Mock()

@@ -62,13 +62,14 @@ def _list_metrics(client: Any, *, namespace: str | None = None):
 
 
 def _descriptor(catalog: Any, connection_id: str, namespace: str, name: str,
-                dimensions: dict[str, str], region: str) -> dict[str, Any]:
+                dimensions: dict[str, str], region: str, *, stat: str | None = None) -> dict[str, Any]:
     if catalog is not None:
-        return catalog.build_metric_descriptor(
-            connection_id, namespace, name, dimensions=dimensions, region=region
-        )
+        options = {"dimensions": dimensions, "region": region}
+        if stat is not None:
+            options["stat"] = stat
+        return catalog.build_metric_descriptor(connection_id, namespace, name, **options)
     ref = {"connectionId": connection_id, "service": namespace, "metric": name,
-           "stat": "Average", "region": region}
+           "stat": stat or "Average", "region": region}
     if dimensions:
         ref["dimensions"] = dimensions
     return {"ref": ref, "label": name, "unit": "None", "curated": False}
@@ -214,7 +215,7 @@ def query(refs: list[dict[str, Any]], from_dt: datetime, to_dt: datetime,
             raise RuntimeError("CloudWatch returned incomplete metric data")
         for index, ref in group:
             descriptor = _descriptor(catalog, connection_id, ref["service"], ref["metric"],
-                                     ref.get("dimensions", {}), region)
+                                     ref.get("dimensions", {}), region, stat=ref["stat"])
             points = [{"t": _utc_iso(timestamp), "v": value}
                       for timestamp, value in sorted(results[f"m{index}"], key=lambda item: item[0])]
             series[index] = {"ref": dict(ref), "label": descriptor["label"], "unit": descriptor["unit"],
