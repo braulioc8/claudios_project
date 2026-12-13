@@ -3,9 +3,7 @@ import json
 from pathlib import Path
 import unittest
 
-from backend.functions.alerts.evaluator import build_events
-
-from backend.functions.alerts.evaluator import evaluate_rules
+from backend.functions.alerts.evaluator import build_events, evaluate_cost_rule, evaluate_rules
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -94,6 +92,32 @@ class EvaluatorTests(unittest.TestCase):
             build_events(self.rules + [copy.deepcopy(self.rules[0])], assessments, {}, at=self.at)
         with self.assertRaises(ValueError):
             build_events(self.rules, assessments + [copy.deepcopy(assessments[0])], {}, at=self.at)
+
+    def test_cost_rules_sum_month_to_date_and_preserve_conservative_provenance(self):
+        rule = copy.deepcopy(self.rules[1])
+        rule["threshold"]["value"] = 2
+        items = fixture("costs.json")[:4]
+        result = evaluate_cost_rule(rule, items, at=self.at)
+        self.assertEqual(result["status"], "firing")
+        self.assertEqual(result["value"], 2.45)
+        self.assertEqual(result["provenance"]["origin"], "demo")
+        self.assertEqual(result["provenance"]["fetchedAt"], "2026-12-12T18:00:00Z")
+
+    def test_cost_data_missing_stale_and_forecast_are_not_zero_or_recovery(self):
+        rule = copy.deepcopy(self.rules[1])
+        self.assertEqual(evaluate_cost_rule(rule, [], at=self.at)["reason"], "missing_cost_data")
+        stale = fixture("costs.json")[:1]
+        self.assertEqual(evaluate_cost_rule(rule, stale, at="2026-12-13T19:00:01Z")["reason"], "stale_cost_data")
+        rule["target"]["scope"] = "forecast-month"
+        self.assertEqual(evaluate_cost_rule(rule, stale, at=self.at)["reason"], "cost_forecast_unavailable")
+
+    def test_cost_rule_can_scope_to_connection(self):
+        rule = copy.deepcopy(self.rules[1])
+        rule["target"]["connectionId"] = "conn-sb-1"
+        result = evaluate_cost_rule(rule, fixture("costs.json"), at=self.at)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["value"], 0)
+        self.assertEqual(result["provenance"]["origin"], "estimated")
 
     def test_input_is_not_modified(self):
         before = copy.deepcopy((self.rules, self.series))

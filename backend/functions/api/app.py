@@ -56,6 +56,10 @@ class App:
         path = path.strip("/")
         try:
             if method == "GET":
+                if path == "alerts":
+                    from .alerts import read_alerts
+                    return 200, read_alerts(self._store, query, aws=getattr(self, "_aws", None),
+                                            demo_events=fixture("alerts"))
                 return 200, self._read(path, query, authorized)
             if (method, path) == ("POST", "metrics/query"):
                 refs = validation.metric_query(_json(body))

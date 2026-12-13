@@ -69,6 +69,18 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.call("GET", "/logs", query={"limit": limit})[0], 400)
         self.assertEqual(self.call("GET", "/costs")[0], 400)
 
+    def test_persisted_alert_events_replace_fixtures_and_are_newest_first(self):
+        older = {"id": "event-old", "ruleId": "rule-1", "state": "resolved", "value": 0,
+                 "threshold": 5, "at": "2026-12-12T17:00:00Z", "message": "Resuelta."}
+        newer = {"id": "event-new", "ruleId": "rule-1", "state": "firing", "value": 6,
+                 "threshold": 5, "at": "2026-12-12T18:00:00Z", "message": "Activa."}
+        self.app._store.put("alert-event#2026-12-12T17:00:00Z#event-old", older)
+        self.app._store.put("alert-event#2026-12-12T18:00:00Z#event-new", newer)
+        status, events = self.call("GET", "/alerts")
+        self.assertEqual(status, 200)
+        self.assertEqual(events, [newer, older])
+        self.assertEqual(self.call("GET", "/alerts", query={"state": "firing"})[1], [newer])
+
     def test_metric_query_returns_only_what_was_asked(self):
         ref = fixture("metrics-query")[0]["ref"]
         query = {"refs": [ref], "from": "2026-12-12T00:00:00Z", "to": "2026-12-12T01:00:00Z"}

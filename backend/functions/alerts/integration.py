@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import json
 from typing import Any, Mapping, Protocol, Sequence
 
-from .evaluator import _time, build_events, evaluate_rules
+from .evaluator import _time, build_events, evaluate_cost_rule, evaluate_rules
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,7 @@ class RuleSnapshot:
     rule: Mapping[str, Any]
     revision: str
     scope: str
+    condition_payload: str | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,12 @@ class RuleSource(Protocol):
 class MetricSource(Protocol):
     def query(self, snapshot: RuleSnapshot, *, at: str) -> tuple[Sequence[Mapping[str, Any]], str]:
         """Authorize the snapshot scope before querying; return series and timestamp convention."""
+        ...
+
+
+class CostSource(Protocol):
+    def query(self, snapshot: RuleSnapshot, *, at: str) -> Sequence[Mapping[str, Any]]:
+        """Return normalized CostItems authorized for the snapshot scope."""
         ...
 
 
@@ -59,7 +66,8 @@ class AssessmentReporter(Protocol):
 
 
 def run_evaluation(rule_source: RuleSource, metric_source: MetricSource,
-                   store: AlertStore, reporter: AssessmentReporter, *, at: str) -> list[dict[str, Any]]:
+                   store: AlertStore, reporter: AssessmentReporter, *, at: str,
+                   cost_source: CostSource | None = None) -> list[dict[str, Any]]:
     """Evaluate snapshots at a caller-supplied stable time and persist outcomes.
 
     Failures propagate so the scheduler can retry; already committed rules are
@@ -76,7 +84,8 @@ def run_evaluation(rule_source: RuleSource, metric_source: MetricSource,
     failures = 0
     for snapshot in snapshots:
         try:
-            assessment = _run_rule(snapshot, metric_source, store, at=at, now=now)
+            assessment = _run_rule(snapshot, metric_source, store, at=at, now=now,
+                                   cost_source=cost_source)
         except Exception:
             reporter.report(snapshot, status="error", reason="evaluation_failed")
             failures += 1
@@ -88,13 +97,16 @@ def run_evaluation(rule_source: RuleSource, metric_source: MetricSource,
     return results
 
 
-def _run_rule(snapshot, metric_source, store, *, at, now):
+def _run_rule(snapshot, metric_source, store, *, at, now, cost_source=None):
     rule = snapshot.rule
     if rule.get("enabled") is True and rule.get("target", {}).get("kind") == "metric":
         series, point_timestamps = metric_source.query(snapshot, at=at)
+        assessment = evaluate_rules([rule], series, at=at, point_timestamps=point_timestamps)[0]
+    elif rule.get("target", {}).get("kind") == "cost":
+        costs = cost_source.query(snapshot, at=at) if rule.get("enabled") is True and cost_source else None
+        assessment = evaluate_cost_rule(rule, costs, at=at)
     else:
-        series, point_timestamps = [], "end"
-    assessment = evaluate_rules([rule], series, at=at, point_timestamps=point_timestamps)[0]
+        assessment = evaluate_rules([rule], [], at=at, point_timestamps="end")[0]
     if assessment["status"] not in ("firing", "ok"):
         return assessment
     rule_id = assessment["ruleId"]
@@ -102,7 +114,8 @@ def _run_rule(snapshot, metric_source, store, *, at, now):
     previous = store.read_state(snapshot.scope, rule_id, origin)
     if previous.state not in (None, "firing", "ok"):
         raise ValueError("invalid stored state")
-    if previous.evaluated_at is not None and _time(previous.evaluated_at) >= now:
+    if (previous.rule_revision == snapshot.revision and previous.evaluated_at is not None
+            and _time(previous.evaluated_at) >= now):
         return assessment
     prior_state = previous.state if previous.rule_revision == snapshot.revision else None
     states = {(rule_id, origin): prior_state}

@@ -1,11 +1,11 @@
-"""Pure evaluation of metric rules against already aggregated series.
+"""Pure evaluation of metric and month-to-date cost rules.
 
 No AWS calls, clock reads or persistence happen here. A result is produced for
-all rules, including those that cannot be evaluated. Event lifecycle and cost
-rules are intentionally left to a subsequent integration.
+all rules, including those that cannot be evaluated. The integration layer owns
+state transitions and persistence.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import math
 
 
@@ -90,7 +90,8 @@ def _evaluate_rule(rule, series, now, point_timestamps, result):
         result.update(status="unavailable", reason="unsupported_operator")
         return
     provenance = item["provenance"]
-    if provenance["origin"] not in ("real", "estimated", "demo"):
+    if (not isinstance(provenance, dict) or provenance.get("origin") not in ("real", "estimated", "demo")
+            or not isinstance(provenance.get("fetchedAt"), str)):
         result.update(status="unavailable", reason="invalid_provenance")
         return
     _time(provenance["fetchedAt"])
@@ -98,6 +99,105 @@ def _evaluate_rule(rule, series, now, point_timestamps, result):
     result.update(status="firing" if firing else "ok", value=value,
                   pointAt=latest.isoformat().replace("+00:00", "Z"),
                   provenance=dict(provenance))
+
+
+def evaluate_cost_rule(rule, costs, *, at, max_age=timedelta(hours=24)):
+    """Evaluate a month-to-date budget from CostItem values without hiding stale data.
+
+    Forecast rules stay unavailable until a provider returns a forecast explicitly.
+    Empty results are unavailable rather than zero, so a failed/empty provider cannot
+    resolve an existing cost alert.
+    """
+    rule_id = rule.get("id")
+    result = {"ruleId": rule_id}
+    now = _time(at)
+    if not rule_id:
+        result.update(status="unavailable", reason="missing_rule_id")
+        return result
+    if not isinstance(rule.get("enabled"), bool):
+        result.update(status="unavailable", reason="invalid_enabled")
+        return result
+    if not rule["enabled"]:
+        result.update(status="disabled")
+        return result
+    try:
+        target = rule["target"]
+        if target["kind"] != "cost":
+            result.update(status="unavailable", reason="unsupported_target")
+            return result
+        if target["scope"] == "forecast-month":
+            result.update(status="unavailable", reason="cost_forecast_unavailable")
+            return result
+        if target["scope"] != "month-to-date":
+            result.update(status="unavailable", reason="unsupported_cost_scope")
+            return result
+        if costs is None:
+            result.update(status="unavailable", reason="cost_data_unavailable")
+            return result
+        if not isinstance(costs, (list, tuple)) or not costs:
+            result.update(status="unavailable", reason="missing_cost_data")
+            return result
+
+        connection_id = target.get("connectionId")
+        selected = [item for item in costs
+                    if connection_id is None or item.get("connectionId") == connection_id]
+        if not selected:
+            result.update(status="unavailable", reason="missing_cost_data")
+            return result
+
+        period_start = date(now.year, now.month, 1).isoformat()
+        amount = 0.0
+        origins = set()
+        fetched_times = []
+        for item in selected:
+            if item.get("periodStart") != period_start or item.get("periodEnd", "") > now.date().isoformat():
+                result.update(status="unavailable", reason="incompatible_cost_period")
+                return result
+            value = item["amountUsd"]
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+                result.update(status="unavailable", reason="invalid_cost_amount")
+                return result
+            provenance = item["provenance"]
+            if not isinstance(provenance, dict) or not isinstance(provenance.get("fetchedAt"), str):
+                result.update(status="unavailable", reason="invalid_provenance")
+                return result
+            origin = provenance["origin"]
+            fetched_at = _time(provenance["fetchedAt"])
+            if origin not in ("real", "estimated", "demo"):
+                result.update(status="unavailable", reason="invalid_provenance")
+                return result
+            if fetched_at > now or now - fetched_at > max_age:
+                result.update(status="unavailable", reason="stale_cost_data")
+                return result
+            origins.add(origin)
+            fetched_times.append(fetched_at)
+            amount += value
+
+        threshold = rule["threshold"]
+        window = threshold["windowMinutes"]
+        if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
+            result.update(status="unavailable", reason="invalid_threshold")
+            return result
+        limit = threshold["value"]
+        if not isinstance(limit, (int, float)) or isinstance(limit, bool) or not math.isfinite(limit):
+            result.update(status="unavailable", reason="invalid_threshold")
+            return result
+        op = threshold["op"]
+        if op not in ("gt", "lt"):
+            result.update(status="unavailable", reason="unsupported_operator")
+            return result
+
+        # When a workspace combines providers, report the least certain source.
+        origin = "demo" if "demo" in origins else "estimated" if "estimated" in origins else "real"
+        fetched_at = min(fetched_times).isoformat().replace("+00:00", "Z")
+        firing = amount > limit if op == "gt" else amount < limit
+        result.update(status="firing" if firing else "ok", value=round(amount, 6),
+                      pointAt=now.isoformat().replace("+00:00", "Z"),
+                      provenance={"origin": origin, "fetchedAt": fetched_at})
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        result.clear()
+        result.update(ruleId=rule_id, status="unavailable", reason="invalid_input")
+    return result
 
 
 def build_events(rules, assessments, previous_states, *, at, scope=""):
@@ -138,10 +238,14 @@ def build_events(rules, assessments, previous_states, *, at, scope=""):
         value = assessment["value"]
         limit = rule["threshold"]["value"]
         label = " ".join("".join(c if c.isprintable() else " " for c in rule["name"]).split())
+        is_cost = rule.get("target", {}).get("kind") == "cost"
+        unit = " USD" if is_cost else ""
+        review = "Revisa el costo y la facturación." if is_cost else "Revisa la métrica y sus registros."
+        recovery = "Vuelve a revisar el costo en la próxima consulta." if is_cost else "Revisa la métrica si el problema reaparece."
         if event_state == "firing":
-            message = f"La regla {label} cumplió su condición: valor {value}, umbral {limit} (dato {origin_text}). Revisa la métrica y sus registros."
+            message = f"La regla {label} cumplió su condición: valor {value}{unit}, umbral {limit}{unit} (dato {origin_text}). {review}"
         else:
-            message = f"La regla {label} volvió a la normalidad: valor {value}, umbral {limit} (dato {origin_text}). Revisa la métrica si el problema reaparece."
+            message = f"La regla {label} volvió a la normalidad: valor {value}{unit}, umbral {limit}{unit} (dato {origin_text}). {recovery}"
         identity = json.dumps([scope, rule_id, origin, event_state, event_time], ensure_ascii=False, separators=(",", ":"))
         events.append({"id": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
                        "ruleId": rule_id, "state": event_state, "value": value,

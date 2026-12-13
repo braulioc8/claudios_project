@@ -3,6 +3,11 @@ Transform: AWS::Serverless-2016-10-31
 Description: Claudios - API, storage and alert notifications.
 
 Parameters:
+  EnableAlertEvaluation:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable the per-minute alert runtime after the authorized provider adapters are integrated.
   WriteKey:
     Type: String
     NoEcho: true
@@ -15,6 +20,7 @@ Parameters:
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  EnableAlertEvaluationSchedule: !Equals [!Ref EnableAlertEvaluation, 'true']
 
 Globals:
   Function:
@@ -68,6 +74,44 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
+      RetentionInDays: 14
+
+  AlertEvaluationFunction:
+    Type: AWS::Serverless::Function
+    Condition: EnableAlertEvaluationSchedule
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-alert-evaluator'
+      Handler: backend.functions.alerts.handler.handler
+      Timeout: 45
+      ReservedConcurrentExecutions: 1
+      LoggingConfig:
+        LogGroup: !Ref AlertEvaluationLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref AppTable
+          WORKSPACE: demo
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:TransactWriteItems, dynamodb:UpdateItem]
+              Resource: !GetAtt AppTable.Arn
+            - Effect: Allow
+              Action: [sns:ListSubscriptionsByTopic, sns:Publish]
+              Resource: !Ref AlertTopic
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Description: Evaluate alert rules and retry the notification outbox every minute.
+
+  AlertEvaluationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: EnableAlertEvaluationSchedule
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-alert-evaluator'
       RetentionInDays: 14
 
   # Connections, alert rules, alerts and dashboards: pk = workspace, sk = kind#id.
