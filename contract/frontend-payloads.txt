@@ -104,13 +104,14 @@ POST /connections/aws
 Body JSON (AwsConnectionRequest):
 {
   "roleArn": "arn:aws:iam::111122223333:role/ClaudiosReadOnlyRole",
-  "externalId": "ext-9f8e7d6c-5b4a",
+  "externalId": "ext_ejemplo_9f8e7d6c5b4a3210fedcba987654",
   "name": "claudios-demo",
   "regions": ["us-east-2"]
 }
 Notas:
 - "roleArn" y "externalId" son obligatorios.
 - "roleArn" debe cumplir ^arn:aws:iam::[0-9]{12}:role/.+$
+- "externalId" lo emite el servidor en `/start` y exige al menos 32 caracteres (`infra/connect-role.yaml` y `auth.py`).
 - "name" es opcional (nombre legible en el tablero).
 - "regions" es opcional; por defecto ["us-east-2"].
 
@@ -197,8 +198,8 @@ Los archivos equivalentes en `contract/fixtures/*.json` llevan `origin: "demo"`
 Ejemplo AWS:
 {
   "kind": "cloudformation",
-  "url": "https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create/review?templateURL=https%3A%2F%2Fexample-bucket.s3.us-east-2.amazonaws.com%2Fconnect-role.yaml&stackName=claudios-readonly-role",
-  "externalId": "ext-9f8e7d6c-5b4a"
+  "url": "https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create/review?templateURL=https%3A%2F%2Fexample-bucket.s3.us-east-2.amazonaws.com%2Fconnect-role.yaml&stackName=claudios-readonly-ejemplo01&param_ExternalId=ext_ejemplo_9f8e7d6c5b4a3210fedcba987654&param_ClaudiosPrincipalArn=arn%3Aaws%3Aiam%3A%3A444455556666%3Arole%2FClaudiosApi",
+  "externalId": "ext_ejemplo_9f8e7d6c5b4a3210fedcba987654"
 }
 
 Ejemplo Supabase / Firebase:
