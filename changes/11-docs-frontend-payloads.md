@@ -1,1 +1,1 @@
-Agrega una guía rápida en texto plano (`contract/frontend-payloads.txt`) con los formatos JSON de entrada y salida que el equipo de frontend envía y recibe de los conectores, alineada con `contract/openapi.yaml`.
+El equipo de tablero cuenta con una referencia rápida en español de los flujos y payloads JSON de Conexiones alineada con el contrato.

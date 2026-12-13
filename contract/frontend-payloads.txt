@@ -1,19 +1,22 @@
-GUIA RAPIDA DE PAYLOADS JSON - CLAUDIOS (CONEXIONES <-> FRONTEND)
-====================================================================
+GUÍA RÁPIDA DE PAYLOADS JSON DE CONEXIONES — CLAUDIOS
+=======================================================
 
-Fuente de verdad del contrato: contract/openapi.yaml
+Fuente normativa del contrato: contract/openapi.yaml
 Ejemplos ejecutables (fixtures): contract/fixtures/*.json
 
-Esta guia resume exactamente que datos manda el frontend y que formatos JSON
-normalizados devuelve el backend (area Conexiones: AWS, Supabase, Firebase).
-Mientras el backend real se conecta en #10, el frontend trabaja contra los
-archivos de contract/fixtures/ con las mismas formas.
+Esta guía informativa resume en español las 10 operaciones del área de
+Conexiones (AWS, Supabase y Firebase): flujos de conexión, peticiones que envía
+el tablero y respuestas JSON normalizadas que devuelve el backend.
+
+Las 9 operaciones restantes del tablero (/dashboard GET/PUT, /alert-rules
+GET/POST/PUT/DELETE, /alerts GET, /simulate POST y /copilot POST) están
+definidas en contract/openapi.yaml y sus ejemplos viven en contract/fixtures/.
 
 
-CONVENCIONES OBLIGATORIAS
--------------------------
-1. provenance (en Service, Series, CostItem, LogEntry):
-   { "origin": "real" | "estimated" | "demo", "fetchedAt": "ISO-8601 UTC" }
+CONVENCIONES DEL CONTRATO (contract/openapi.yaml)
+-------------------------------------------------
+1. provenance (obligatorio en Service, Series, CostItem y LogEntry):
+   { "origin": "real" | "estimated" | "demo", "fetchedAt": "<date-time>" }
    Regla: un dato "demo" o "estimated" NUNCA se muestra como "real" en la UI.
 
 2. health:
@@ -22,28 +25,80 @@ CONVENCIONES OBLIGATORIAS
 3. provider:
    "aws" | "supabase" | "firebase"
 
-4. stat (estadisticas de metricas):
+4. stat (estadísticas de métricas):
    "Sum" | "Average" | "Minimum" | "Maximum" | "SampleCount" | "p50" | "p90" | "p95" | "p99"
 
-5. Errores HTTP (4xx / 5xx):
-   {
-     "code": "ASSUME_ROLE_FAILED",
-     "message": "No se pudo asumir el rol IAM; revisa el ExternalId y los permisos."
-   }
+5. Fechas:
+   - Campos de fecha y hora (fetchedAt, lastSyncAt, from/to en /metrics/query,
+     t, at): formato OpenAPI `date-time` (RFC 3339 / ISO-8601).
+   - Campos de solo fecha (from/to en /costs, periodStart/periodEnd): `YYYY-MM-DD`.
+
+
+Nota sobre errores HTTP (propuesta — no fijada en rutas del contrato)
+--------------------------------------------------------------------
+El esquema `Error` (`{ "code": string, "message": string }`) existe en
+`contract/openapi.yaml`, pero ninguna ruta del contrato declara respuestas 4xx/5xx
+ni fija un catálogo de códigos de error. Como referencia ilustrativa, cuando la
+API devuelva un fallo estructurado seguirá esta forma (sin ser un contrato
+cerrado mientras no se declare en `openapi.yaml`):
+{
+  "code": "ASSUME_ROLE_FAILED",
+  "message": "No se pudo asumir el rol IAM; revisa el ExternalId y los permisos."
+}
 
 
 ====================================================================
-1. LO QUE EL FRONTEND MANDA AL BACKEND (REQUESTS)
+1. FLUJOS DE CONEXIÓN (SECUENCIAS)
 ====================================================================
 
-1.1 Iniciar flujo de conexion de un proveedor
+1.1 Conectar cuenta AWS (CloudFormation quick-create + STS)
+-----------------------------------------------------------
+1. El tablero llama a `POST /connections/aws/start`.
+2. El backend responde `{ "kind": "cloudformation", "url": "...", "externalId": "..." }`.
+3. El tablero abre `url` en una pestaña nueva **conservando `externalId` en
+   memoria/estado**, para que el usuario no pierda la sesión ni el identificador
+   al crear el stack en la consola de AWS.
+4. En AWS Console el usuario crea el stack de solo lectura y copia `RoleArn`
+   desde la pestaña *Outputs*.
+5. De vuelta en el tablero, el usuario pega `RoleArn` y el tablero llama a
+   `POST /connections/aws` enviando `roleArn` y el mismo `externalId`.
+6. El backend valida con STS `AssumeRole` y responde `201 Created` con el objeto
+   `Connection`.
+
+
+1.2 Conectar Supabase o Firebase (OAuth)
+----------------------------------------
+1. El tablero llama a `POST /connections/supabase/start` o
+   `POST /connections/firebase/start`.
+2. El backend responde `{ "kind": "oauth", "url": "..." }`.
+3. El tablero redirige el navegador a `url` para que el usuario autorice en el
+   proveedor.
+4. El proveedor (no el frontend) redirige al backend en
+   `GET /connections/{provider}/callback?code=...&state=...`.
+5. El backend intercambia el código, guarda los tokens cifrados y devuelve
+   `302 Redirect` hacia el tablero.
+6. Al volver al tablero, el frontend consulta `GET /connections` para mostrar la
+   nueva cuenta conectada (o el error si falló).
+
+
+====================================================================
+2. PETICIONES QUE ENVÍA EL TABLERO (REQUESTS)
+====================================================================
+
+2.1 Listar cuentas conectadas
+-----------------------------
+GET /connections
+- Body: ninguno.
+
+
+2.2 Iniciar flujo de conexión de un proveedor
 ---------------------------------------------
 POST /connections/{provider}/start
 - Path param: provider = "aws" | "supabase" | "firebase"
-- Body: ninguno
+- Body: ninguno.
 
 
-1.2 Registrar cuenta AWS tras crear el stack CloudFormation
+2.3 Registrar cuenta AWS tras crear el stack CloudFormation
 -----------------------------------------------------------
 POST /connections/aws
 Body JSON (AwsConnectionRequest):
@@ -60,35 +115,32 @@ Notas:
 - "regions" es opcional; por defecto ["us-east-2"].
 
 
-1.3 Callback OAuth (Supabase / Firebase)
-----------------------------------------
-GET /connections/{provider}/callback?code=...&state=...
-- Query params obligatorios: code, state
-- Respuesta: 302 Redirect hacia el tablero.
-
-
-1.4 Desconectar una cuenta
+2.4 Desconectar una cuenta
 --------------------------
 DELETE /connections/{connectionId}
 - Path param: connectionId
 - Respuesta: 204 Sin contenido.
 
 
-1.5 Listar servicios activos descubiertos
+2.5 Listar servicios activos descubiertos
 -----------------------------------------
 GET /services
 GET /services?connectionId=conn-aws-1
 - Query param opcional: connectionId (si se omite, devuelve todos).
 
 
-1.6 Listar metricas disponibles de un servicio
+2.6 Listar métricas disponibles de un servicio
 ----------------------------------------------
 GET /services/{serviceId}/metrics
 - Path param: serviceId con formato "<connectionId>:<key>[:<region>]"
-  Ejemplo: "conn-aws-1:AWS/Lambda:us-east-2"
+  Ejemplo sin codificar: "conn-aws-1:AWS/Lambda:us-east-2"
+- Importante: como `serviceId` incluye `/` y `:`, el tablero debe enviarlo
+  codificado con `encodeURIComponent(service.id)` en la URL
+  (p. ej. `/services/conn-aws-1%3AAWS%2FLambda%3Aus-east-2/metrics`).
+  Pendiente de verificar contra la API Gateway desplegada en #10.
 
 
-1.7 Consultar series de tiempo de una o varias metricas
+2.7 Consultar series de tiempo de una o varias métricas
 -------------------------------------------------------
 POST /metrics/query
 Body JSON (MetricQuery):
@@ -110,48 +162,53 @@ Body JSON (MetricQuery):
 Notas:
 - "refs": entre 1 y 20 elementos. Cada MetricRef requiere connectionId, service,
   metric y stat; "dimensions" y "region" son opcionales.
-- "from" y "to": ISO-8601 date-time UTC, obligatorios.
-- "periodSeconds": opcional, minimo 60, por defecto 300.
+- "from" y "to": formato `date-time`, obligatorios.
+- "periodSeconds": opcional, mínimo 60, por defecto 300.
 
 
-1.8 Consultar costos por servicio (USD)
+2.8 Consultar costos por servicio (USD)
 ---------------------------------------
 GET /costs?from=2026-12-01&to=2026-12-12&connectionId=conn-aws-1
 - Query params obligatorios: from (YYYY-MM-DD), to (YYYY-MM-DD)
 - Query param opcional: connectionId
 
 
-1.9 Consultar registros recientes (logs redactados)
+2.9 Consultar registros recientes (logs redactados)
 ---------------------------------------------------
 GET /logs?connectionId=conn-aws-1&service=AWS/Lambda&level=error&limit=50
 - Todos los query params son opcionales:
   - connectionId (string)
   - service (string, ej. "AWS/Lambda" o "supabase/api")
   - level ("error" | "warn" | "info")
-  - limit (entero, default 50, maximo 500)
+  - limit (entero, default 50, máximo 500)
 
 
 ====================================================================
-2. LO QUE EL BACKEND DEVUELVE AL FRONTEND (RESPONSES)
+3. RESPUESTAS JSON NORMALIZADAS (RESPONSES)
 ====================================================================
 
-2.1 Respuesta de POST /connections/{provider}/start (200 OK - ConnectStart)
+Nota sobre `provenance`: los ejemplos de abajo muestran lo que devolverá el
+**backend real** (`origin: "real"`, y `"estimated"` en costos de Supabase).
+Los archivos equivalentes en `contract/fixtures/*.json` llevan `origin: "demo"`
+(excepto el costo estimado de Supabase) porque representan datos de ejemplo.
+
+3.1 Respuesta de POST /connections/{provider}/start (200 OK — ConnectStart)
 ---------------------------------------------------------------------------
 Ejemplo AWS:
 {
   "kind": "cloudformation",
-  "url": "https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/quickcreate?...",
+  "url": "https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create/review?templateURL=https%3A%2F%2Fexample-bucket.s3.us-east-2.amazonaws.com%2Fconnect-role.yaml&stackName=claudios-readonly-role",
   "externalId": "ext-9f8e7d6c-5b4a"
 }
 
 Ejemplo Supabase / Firebase:
 {
   "kind": "oauth",
-  "url": "https://api.supabase.com/v1/oauth/authorize?client_id=...&state=..."
+  "url": "https://api.supabase.com/v1/oauth/authorize?client_id=example&state=example"
 }
 
 
-2.2 Respuesta de GET /connections (200 OK -> Connection[])
+3.2 Respuesta de GET /connections (200 OK -> Connection[])
     (POST /connections/aws devuelve un solo objeto Connection con 201 Created)
 ------------------------------------------------------------------------------
 [
@@ -179,13 +236,13 @@ Ejemplo Supabase / Firebase:
     "externalAccountId": "app-asistencia-1234",
     "status": "error",
     "lastSyncAt": "2026-12-12T16:00:00Z",
-    "error": "El token de Google expiro; vuelve a conectar la cuenta."
+    "error": "El token de Google expiró; vuelve a conectar la cuenta."
   }
 ]
 Nota: "status" puede ser "pending" | "connected" | "error".
 
 
-2.3 Respuesta de GET /services (200 OK -> Service[])
+3.3 Respuesta de GET /services (200 OK -> Service[])
 ----------------------------------------------------
 [
   {
@@ -221,13 +278,13 @@ Nota: "status" puede ser "pending" | "connected" | "error".
     }
   }
 ]
-Nota: "curated: true" usa vista con metricas curadas; "curated: false" muestra
-vista generica.
+Nota: "curated: true" usa vista con métricas curadas; "curated: false" muestra
+vista genérica.
 
 
-2.4 Respuesta de GET /services/{serviceId}/metrics (200 OK -> MetricDescriptor[])
+3.4 Respuesta de GET /services/{serviceId}/metrics (200 OK -> MetricDescriptor[])
 ---------------------------------------------------------------------------------
-Las metricas curadas siempre van primero.
+Las métricas curadas siempre van primero.
 [
   {
     "ref": {
@@ -251,7 +308,7 @@ Las metricas curadas siempre van primero.
 ]
 
 
-2.5 Respuesta de POST /metrics/query (200 OK -> Series[])
+3.5 Respuesta de POST /metrics/query (200 OK -> Series[])
 ---------------------------------------------------------
 [
   {
@@ -278,7 +335,7 @@ Las metricas curadas siempre van primero.
 ]
 
 
-2.6 Respuesta de GET /costs (200 OK -> CostItem[])
+3.6 Respuesta de GET /costs (200 OK -> CostItem[])
 --------------------------------------------------
 [
   {
@@ -308,9 +365,9 @@ Las metricas curadas siempre van primero.
 ]
 
 
-2.7 Respuesta de GET /logs (200 OK -> LogEntry[])
+3.7 Respuesta de GET /logs (200 OK -> LogEntry[])
 -------------------------------------------------
-Tokens, llaves, contrasenas y correos llegan ocultos con "[redacted]".
+Tokens, llaves, contraseñas y correos llegan ocultos con "[redacted]".
 [
   {
     "connectionId": "conn-aws-1",
@@ -338,9 +395,10 @@ Tokens, llaves, contrasenas y correos llegan ocultos con "[redacted]".
 
 
 ====================================================================
-3. CAMBIOS AL CONTRATO
+4. CAMBIOS AL CONTRATO
 ====================================================================
-Si el frontend o el backend necesita agregar o cambiar algun campo:
-1. Abrir un PR pequeno solo tocando contract/openapi.yaml y contract/fixtures/.
-2. Validar con: python contract/validate.py
-3. Avisar en #11 (tablero) y #12/#14 (conexiones) antes de fusionar.
+Si algún rol necesita agregar o cambiar un campo o endpoint:
+1. Abrir un PR pequeño solo tocando `contract/openapi.yaml` y `contract/fixtures/`.
+2. Validar con: `python contract/validate.py`
+3. Avisar en los issues de quienes dependen de la forma que cambia (por ejemplo
+   #10, #11, #12, #13 y #14) y actualizar esta guía si cambia el área Conexiones.
