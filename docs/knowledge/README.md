@@ -6,6 +6,7 @@ Lo que el equipo sabe y vale para todo el proyecto. Léelo cuando tu tarea lo ne
 |---|---|
 | [`competencia.md`](competencia.md) | El reto, las fechas, los entregables y las reglas del concurso. Compara aquí cualquier decisión de alcance o de entrega. |
 | [`proveedores.md`](proveedores.md) | Lo que sabemos de las APIs de AWS, Supabase y Firebase, con fuente y estado (verificado, documentado o por verificar). |
+| [`herramientas-existentes.md`](herramientas-existentes.md) | Qué ofrecen CloudWatch (incluido Omni), Datadog y Grafana Cloud, con sus precios y planes gratuitos. Úsalo al escribir el guion del video y el README. |
 
 Otros lugares donde vive el conocimiento:
 - [`../PLAN.md`](../PLAN.md): qué construimos, la arquitectura, los roles y el alcance.

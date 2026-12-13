@@ -1,0 +1,1 @@
+Agrega la pila base en AWS (`infra/template.yaml`) con una API que sirve todo el contrato de lectura con datos de ejemplo y guarda de verdad las reglas de alerta y el tablero. También corre en local sin cuenta de AWS.
