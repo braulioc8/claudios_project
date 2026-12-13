@@ -16,3 +16,14 @@ Cada conector expone la misma interfaz: `discover(connection)`, `query(refs, fro
 permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resultados en las formas del contrato.
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
+
+## Costos AWS (Cost Explorer + caché TTL)
+
+`connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
+
+Para correr las pruebas unitarias simuladas desde la raíz (Python 3.12):
+
+```bash
+python -m pip install boto3 pyyaml jsonschema
+PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
+```
