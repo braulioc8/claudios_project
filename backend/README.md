@@ -95,6 +95,18 @@ Notas del catálogo (`backend/catalog/`):
 - `AWS/CloudFront` publica sus métricas en `us-east-1` (a considerar en `#22` cuando el conector usa `us-east-2` por defecto).
 - `resolve_billing_service_key` conserva sin traducir los nombres de facturación sin alias (según `CostItem.service` en el contrato; `#23` decide filtrado o agrupación adicional).
 
+## Conector Firebase
+
+`connectors/firebase/` implementa OAuth 2.0 de Google con PKCE (`S256`) y `access_type=offline`, descubrimiento de servicios en Firebase Management API + Cloud Monitoring, series temporales en Cloud Monitoring y lectura redactada de logs en Cloud Logging:
+
+- **OAuth y scopes mínimos (`auth.py`):** solicita exactamente `firebase.readonly` (para listar proyectos Firebase activos), `monitoring.read` y `logging.read` (sin `cloudplatformprojects.readonly` ni scopes de escritura). Usa `DynamoDBOAuthStateStore` (`pk`/`ttl` compatible con `#10`, con consumo atómico en callback; `InMemoryOAuthStateStore` es solo para pruebas locales) y guarda tokens en `SecretsManagerTokenStore` (`claudios/firebase/`).
+- **Caducidad de 7 días en modo Testing:** si el OAuth Client sigue en Testing y `refresh_access_token()` falla (`invalid_grant` / `401`), lanza `FirebaseAuthError(code="token_expired")` y `mark_connection_error()` devuelve la `Connection` con `status = "error"` y mensaje claro sin exponer secretos.
+- **Métricas (`query`):** consulta `projects.timeSeries/list` con `view=FULL`, escapando etiquetas, paginando por `nextPageToken` y **ordenando los puntos cronológicamente ascendente** (revirtiendo el orden descendente de Cloud Monitoring).
+- **Logs (`logs`):** consulta `entries:list` paginando con `nextPageToken` incluso cuando una página llega vacía con token siguiente, acotado al límite de 60 req/min y redactando secretos/correos (`backend.shared.redaction.redact_message` o fallback equivalente).
+
+```bash
+PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
+```
 ## Conector Supabase
 
 `connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (sin usar el endpoint directo con `service_role`):
