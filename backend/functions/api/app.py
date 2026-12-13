@@ -77,7 +77,7 @@ class App:
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None) -> tuple[int, Any]:
-        """Answer one request with (status, JSON-ready body) or (302, address). `path` is already URL-decoded."""
+        """Answer one request with (status, JSON-ready body). `path` is already URL-decoded."""
         authorized = key is not None and hmac.compare_digest(key.encode(), self._key.encode())
         path = path.strip("/")
         try:
@@ -184,7 +184,10 @@ class App:
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
 
     def _finish_connection(self, provider: str, query: Mapping[str, str]) -> tuple[int, Any]:
-        """Supabase or Google sent the browser back. It has no key, but only someone with it could start this."""
+        """Supabase or Google sent the browser back. It has no key, but only someone with it could start this.
+
+        With a dashboard, the answer is (302, its address) instead of a JSON body.
+        """
         if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.can_connect(provider):
             raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
         code, message = "connected", "Cuenta conectada."
