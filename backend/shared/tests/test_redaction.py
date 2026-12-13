@@ -4,6 +4,11 @@ from backend.shared.redaction import redact_message
 
 
 class RedactionTests(unittest.TestCase):
+    def test_aws_account_ids_are_hidden(self):
+        message = "denied: arn:aws:lambda:us-east-2:123456789012:function:api at 1765650000000, account 123456789012."
+        self.assertEqual(redact_message(message), "denied: arn:aws:lambda:us-east-2:[redacted]:function:api "
+                                                  "at 1765650000000, account [redacted].")
+
     def test_structured_and_unstructured_secrets_are_hidden(self):
         fake_aws_key = "AKIA" + "X" * 16
         source = (
