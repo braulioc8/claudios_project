@@ -78,6 +78,8 @@ class App:
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None) -> tuple[int, Any]:
         """Answer one request with (status, JSON-ready body). `path` is already URL-decoded."""
+        if method == "OPTIONS":   # CORS preflight: the ANY route sends it here and API Gateway adds the headers
+            return 204, None
         authorized = key is not None and hmac.compare_digest(key.encode(), self._key.encode())
         path = path.strip("/")
         try:
