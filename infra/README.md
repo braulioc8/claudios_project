@@ -24,6 +24,18 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   `--parameter-overrides` como `"ConnectTemplateUrl=https://<bucket>.s3.us-east-2.amazonaws.com/connect-role.yaml"`:
   `aws s3 cp connect-role.yaml s3://<bucket>/connect-role.yaml`. Para conectar la misma cuenta dueña del bucket debería
   bastar un objeto privado (falta comprobarlo); para cuentas ajenas el objeto tiene que ser de lectura pública.
+- Para poder conectar **Supabase y Firebase**, crea una aplicación OAuth en cada uno y agrega sus datos:
+
+  | | Supabase | Firebase |
+  |---|---|---|
+  | Dónde se crea | Organización → OAuth Apps | Google Cloud → APIs y servicios → Credenciales → ID de cliente OAuth (aplicación web) |
+  | Dirección de retorno | `<ApiUrl>/connections/supabase/callback` | `<ApiUrl>/connections/firebase/callback` |
+  | Permisos | Lectura de Projects y de Analytics | `firebase.readonly`, `monitoring.read` y `logging.read` |
+  | Parámetros | `SupabaseClientId`, `SupabaseClientSecret` | `FirebaseClientId`, `FirebaseClientSecret` |
+  | Si hay varios proyectos | `SupabaseProject=<ref>` | `FirebaseProject=<id>` |
+
+  En Google, activa las API de Firebase Management, Cloud Monitoring y Cloud Logging, y agrega como usuario de prueba la
+  cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
 - **Antes de conectar una cuenta a la demo:** sus servicios, métricas, costos del mes y registros (con datos sensibles
   ocultos) quedan a la vista de cualquiera que tenga la URL.
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.
