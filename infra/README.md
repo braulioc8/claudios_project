@@ -2,15 +2,51 @@
 
 | Archivo | Qué es | Rol dueño |
 |---|---|---|
-| `template.yaml` | Pila de AWS SAM: API Gateway, Lambdas, DynamoDB, EventBridge Scheduler, SNS, Secrets Manager, Cognito | Plataforma |
+| `template.yaml` | Pila de AWS SAM: API Gateway, Lambda `api`, dos tablas DynamoDB (datos y caché) y el tema SNS de alertas | Plataforma |
+| `build.py` | Arma el paquete de las Lambdas (`infra/build/`); reemplaza a `sam build` y no necesita Docker ni Python 3.12 | Plataforma |
 | `connect-role.yaml` | Plantilla de CloudFormation del rol de solo lectura que el usuario crea en su cuenta (decisión 0003) | Conexiones |
 
 Cada integrante puede desplegar su propia copia para probar sin pisar a nadie:
 
 ```bash
-sam build && sam deploy --stack-name claudios-<tu-nombre> --profile <tu-perfil> --region us-east-2
+cd infra
+python3 build.py
+export CLAUDIOS_KEY=$(openssl rand -hex 24)   # guárdala: es la clave del equipo, nunca va al repositorio
+sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --region us-east-2 \
+  --resolve-s3 --capabilities CAPABILITY_IAM --parameter-overrides "WriteKey=$CLAUDIOS_KEY"
 ```
+
+- Desde tu máquina agrega `--profile <tu-perfil>`. Sin nada instalado, sirve **AWS CloudShell** (consola de AWS, región
+  us-east-2), que ya trae SAM y tus permisos: clona el repositorio, cambia a la rama y corre lo de arriba.
+- Para recibir alertas agrega `"AlertEmail=<correo>"` a `--parameter-overrides` y confirma el correo que llega.
+- Al terminar, `ApiUrl` es el valor de `VITE_API_URL`. Compruébala con `curl <ApiUrl>/services`.
+- Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.
 
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
 Los permisos de cada Lambda son los mínimos que necesita. Borra tu pila cuando ya no la uses
 (`sam delete --stack-name claudios-<tu-nombre>`) para no generar costos.
+
+La plantilla `connect-role.yaml` acepta el ARN del rol concreto de la aplicación y un `ExternalId`
+único. Incluye permisos de consulta y excluye `logs:StopQuery`: aunque AWS lo clasifica como lectura,
+podría detener una consulta en curso de la cuenta conectada. Esta diferencia respecto a la propuesta
+#28 requiere revisión con el responsable de Conexiones. La plantilla y la política de sesión no se
+han validado aún mediante despliegue real.
+## Sin gastar dinero
+
+Despliega solo en una cuenta de AWS con el **plan Free**: según AWS no genera cobros mientras no se pase al plan Paid ni
+se activen servicios de pago; el uso se descuenta de los créditos. Compruébalo antes de desplegar; `accountPlanType`
+debe decir `FREE`:
+
+```bash
+aws freetier get-account-plan-state --region us-east-1
+```
+
+- Si se acaban los créditos, AWS suspende la cuenta: conviene revisar el saldo antes de la demo.
+- No unas esa cuenta a AWS Organizations: la pasa sola al plan Paid.
+- En una cuenta Paid no todo es gratis: `GetMetricData` y la API de Cost Explorer (USD 0.01 por consulta) se cobran
+  siempre.
+
+Fuentes: [planes](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html),
+[preguntas frecuentes](https://aws.amazon.com/free/free-tier-faqs/),
+[CloudWatch](https://aws.amazon.com/cloudwatch/pricing/) y
+[Cost Explorer](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/), leídas el 13-12-2026.
