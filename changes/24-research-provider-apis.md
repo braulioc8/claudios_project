@@ -1,0 +1,1 @@
+Identifica las rutas y permisos de lectura para conectar Supabase y Firebase sin adivinar APIs ni pedir llaves privilegiadas. Deja explícitas las pruebas de cuenta y plan pendientes antes de mostrar métricas reales.

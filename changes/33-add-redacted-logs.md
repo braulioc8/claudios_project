@@ -1,0 +1,1 @@
+Los registros recientes de AWS se normalizan y sus mensajes ocultan credenciales y correos antes de entregarse al backend. La lectura usa permisos de solo consulta y deja visible la procedencia de cada entrada.

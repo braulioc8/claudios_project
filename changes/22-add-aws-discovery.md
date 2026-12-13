@@ -1,0 +1,1 @@
+El conector AWS descubre los servicios con métricas recientes, muestra su salud según las alarmas y permite consultar series de CloudWatch por región. Las métricas conocidas aparecen primero con nombres claros y cada resultado indica cuándo se obtuvo.
