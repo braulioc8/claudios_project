@@ -1,0 +1,405 @@
+GUÍA RÁPIDA DE PAYLOADS JSON DE CONEXIONES — CLAUDIOS
+=======================================================
+
+Fuente normativa del contrato: contract/openapi.yaml
+Ejemplos ejecutables (fixtures): contract/fixtures/*.json
+
+Esta guía informativa resume en español las 10 operaciones del área de
+Conexiones (AWS, Supabase y Firebase): flujos de conexión, peticiones que envía
+el tablero y respuestas JSON normalizadas que devuelve el backend.
+
+Las 9 operaciones restantes del tablero (/dashboard GET/PUT, /alert-rules
+GET/POST/PUT/DELETE, /alerts GET, /simulate POST y /copilot POST) están
+definidas en contract/openapi.yaml y sus ejemplos viven en contract/fixtures/.
+
+
+CONVENCIONES DEL CONTRATO (contract/openapi.yaml)
+-------------------------------------------------
+1. provenance (obligatorio en Service, Series, CostItem y LogEntry):
+   { "origin": "real" | "estimated" | "demo", "fetchedAt": "<date-time>" }
+   Regla: un dato "demo" o "estimated" NUNCA se muestra como "real" en la UI.
+
+2. health:
+   "ok" | "warning" | "alarm" | "unknown"
+
+3. provider:
+   "aws" | "supabase" | "firebase"
+
+4. stat (estadísticas de métricas):
+   "Sum" | "Average" | "Minimum" | "Maximum" | "SampleCount" | "p50" | "p90" | "p95" | "p99"
+
+5. Fechas:
+   - Campos de fecha y hora (fetchedAt, lastSyncAt, from/to en /metrics/query,
+     t, at): formato OpenAPI `date-time` (RFC 3339 / ISO-8601).
+   - Campos de solo fecha (from/to en /costs, periodStart/periodEnd): `YYYY-MM-DD`.
+
+
+Nota sobre errores HTTP (propuesta — no fijada en rutas del contrato)
+--------------------------------------------------------------------
+El esquema `Error` (`{ "code": string, "message": string }`) existe en
+`contract/openapi.yaml`, pero ninguna ruta del contrato declara respuestas 4xx/5xx
+ni fija un catálogo de códigos de error. Como referencia ilustrativa, cuando la
+API devuelva un fallo estructurado seguirá esta forma (sin ser un contrato
+cerrado mientras no se declare en `openapi.yaml`):
+{
+  "code": "ASSUME_ROLE_FAILED",
+  "message": "No se pudo asumir el rol IAM; revisa el ExternalId y los permisos."
+}
+
+
+====================================================================
+1. FLUJOS DE CONEXIÓN (SECUENCIAS)
+====================================================================
+
+1.1 Conectar cuenta AWS (CloudFormation quick-create + STS)
+-----------------------------------------------------------
+1. El tablero llama a `POST /connections/aws/start`.
+2. El backend responde `{ "kind": "cloudformation", "url": "...", "externalId": "..." }`.
+3. El tablero abre `url` en una pestaña nueva **conservando `externalId` en
+   memoria/estado**, para que el usuario no pierda la sesión ni el identificador
+   al crear el stack en la consola de AWS.
+4. En AWS Console el usuario crea el stack de solo lectura y copia `RoleArn`
+   desde la pestaña *Outputs*.
+5. De vuelta en el tablero, el usuario pega `RoleArn` y el tablero llama a
+   `POST /connections/aws` enviando `roleArn` y el mismo `externalId`.
+6. El backend valida con STS `AssumeRole` y responde `201 Created` con el objeto
+   `Connection`.
+
+
+1.2 Conectar Supabase o Firebase (OAuth)
+----------------------------------------
+1. El tablero llama a `POST /connections/supabase/start` o
+   `POST /connections/firebase/start`.
+2. El backend responde `{ "kind": "oauth", "url": "..." }`.
+3. El tablero redirige el navegador a `url` para que el usuario autorice en el
+   proveedor.
+4. El proveedor (no el frontend) redirige al backend en
+   `GET /connections/{provider}/callback?code=...&state=...`.
+5. El backend intercambia el código, guarda los tokens cifrados y devuelve
+   `302 Redirect` hacia el tablero.
+6. Al volver al tablero, el frontend consulta `GET /connections` para mostrar la
+   nueva cuenta conectada (o el error si falló).
+
+
+====================================================================
+2. PETICIONES QUE ENVÍA EL TABLERO (REQUESTS)
+====================================================================
+
+2.1 Listar cuentas conectadas
+-----------------------------
+GET /connections
+- Body: ninguno.
+
+
+2.2 Iniciar flujo de conexión de un proveedor
+---------------------------------------------
+POST /connections/{provider}/start
+- Path param: provider = "aws" | "supabase" | "firebase"
+- Body: ninguno.
+
+
+2.3 Registrar cuenta AWS tras crear el stack CloudFormation
+-----------------------------------------------------------
+POST /connections/aws
+Body JSON (AwsConnectionRequest):
+{
+  "roleArn": "arn:aws:iam::111122223333:role/ClaudiosReadOnlyRole",
+  "externalId": "ext_ejemplo_9f8e7d6c5b4a3210fedcba987654",
+  "name": "claudios-demo",
+  "regions": ["us-east-2"]
+}
+Notas:
+- "roleArn" y "externalId" son obligatorios.
+- "roleArn" debe cumplir ^arn:aws:iam::[0-9]{12}:role/.+$
+- "externalId" lo emite el servidor en `/start` y exige al menos 32 caracteres (`infra/connect-role.yaml` y `auth.py`).
+- "name" es opcional (nombre legible en el tablero).
+- "regions" es opcional; por defecto ["us-east-2"].
+
+
+2.4 Desconectar una cuenta
+--------------------------
+DELETE /connections/{connectionId}
+- Path param: connectionId
+- Respuesta: 204 Sin contenido.
+
+
+2.5 Listar servicios activos descubiertos
+-----------------------------------------
+GET /services
+GET /services?connectionId=conn-aws-1
+- Query param opcional: connectionId (si se omite, devuelve todos).
+
+
+2.6 Listar métricas disponibles de un servicio
+----------------------------------------------
+GET /services/{serviceId}/metrics
+- Path param: serviceId con formato "<connectionId>:<key>[:<region>]"
+  Ejemplo sin codificar: "conn-aws-1:AWS/Lambda:us-east-2"
+- Importante: como `serviceId` incluye `/` y `:`, el tablero debe enviarlo
+  codificado con `encodeURIComponent(service.id)` en la URL
+  (p. ej. `/services/conn-aws-1%3AAWS%2FLambda%3Aus-east-2/metrics`).
+  Pendiente de verificar contra la API Gateway desplegada en #10.
+
+
+2.7 Consultar series de tiempo de una o varias métricas
+-------------------------------------------------------
+POST /metrics/query
+Body JSON (MetricQuery):
+{
+  "refs": [
+    {
+      "connectionId": "conn-aws-1",
+      "service": "AWS/Lambda",
+      "metric": "Errors",
+      "dimensions": { "FunctionName": "claudios-chaos" },
+      "stat": "Sum",
+      "region": "us-east-2"
+    }
+  ],
+  "from": "2026-12-12T16:00:00Z",
+  "to": "2026-12-12T18:00:00Z",
+  "periodSeconds": 300
+}
+Notas:
+- "refs": entre 1 y 20 elementos. Cada MetricRef requiere connectionId, service,
+  metric y stat; "dimensions" y "region" son opcionales.
+- "from" y "to": formato `date-time`, obligatorios.
+- "periodSeconds": opcional, mínimo 60, por defecto 300.
+
+
+2.8 Consultar costos por servicio (USD)
+---------------------------------------
+GET /costs?from=2026-12-01&to=2026-12-12&connectionId=conn-aws-1
+- Query params obligatorios: from (YYYY-MM-DD), to (YYYY-MM-DD)
+- Query param opcional: connectionId
+
+
+2.9 Consultar registros recientes (logs redactados)
+---------------------------------------------------
+GET /logs?connectionId=conn-aws-1&service=AWS/Lambda&level=error&limit=50
+- Todos los query params son opcionales:
+  - connectionId (string)
+  - service (string, ej. "AWS/Lambda" o "supabase/api")
+  - level ("error" | "warn" | "info")
+  - limit (entero, default 50, máximo 500)
+
+
+====================================================================
+3. RESPUESTAS JSON NORMALIZADAS (RESPONSES)
+====================================================================
+
+Nota sobre `provenance`: los ejemplos de abajo muestran lo que devolverá el
+**backend real** (`origin: "real"`, y `"estimated"` en costos de Supabase).
+Los archivos equivalentes en `contract/fixtures/*.json` llevan `origin: "demo"`
+(excepto el costo estimado de Supabase) porque representan datos de ejemplo.
+
+3.1 Respuesta de POST /connections/{provider}/start (200 OK — ConnectStart)
+---------------------------------------------------------------------------
+Ejemplo AWS:
+{
+  "kind": "cloudformation",
+  "url": "https://us-east-2.console.aws.amazon.com/cloudformation/home?region=us-east-2#/stacks/create/review?templateURL=https%3A%2F%2Fexample-bucket.s3.us-east-2.amazonaws.com%2Fconnect-role.yaml&stackName=claudios-readonly-ejemplo01&param_ExternalId=ext_ejemplo_9f8e7d6c5b4a3210fedcba987654&param_ClaudiosPrincipalArn=arn%3Aaws%3Aiam%3A%3A444455556666%3Arole%2FClaudiosApi",
+  "externalId": "ext_ejemplo_9f8e7d6c5b4a3210fedcba987654"
+}
+
+Ejemplo Supabase / Firebase:
+{
+  "kind": "oauth",
+  "url": "https://api.supabase.com/v1/oauth/authorize?client_id=example&state=example"
+}
+
+
+3.2 Respuesta de GET /connections (200 OK -> Connection[])
+    (POST /connections/aws devuelve un solo objeto Connection con 201 Created)
+------------------------------------------------------------------------------
+[
+  {
+    "id": "conn-aws-1",
+    "provider": "aws",
+    "name": "claudios-demo",
+    "externalAccountId": "111122223333",
+    "status": "connected",
+    "regions": ["us-east-2"],
+    "lastSyncAt": "2026-12-12T18:00:00Z"
+  },
+  {
+    "id": "conn-sb-1",
+    "provider": "supabase",
+    "name": "tienda-escolar",
+    "externalAccountId": "abcdefghijklmnop",
+    "status": "connected",
+    "lastSyncAt": "2026-12-12T17:59:00Z"
+  },
+  {
+    "id": "conn-fb-1",
+    "provider": "firebase",
+    "name": "app-asistencia",
+    "externalAccountId": "app-asistencia-1234",
+    "status": "error",
+    "lastSyncAt": "2026-12-12T16:00:00Z",
+    "error": "El token de Google expiró; vuelve a conectar la cuenta."
+  }
+]
+Nota: "status" puede ser "pending" | "connected" | "error".
+
+
+3.3 Respuesta de GET /services (200 OK -> Service[])
+----------------------------------------------------
+[
+  {
+    "id": "conn-aws-1:AWS/Lambda:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/Lambda",
+    "name": "Lambda",
+    "region": "us-east-2",
+    "resourceCount": 6,
+    "health": "alarm",
+    "monthToDateCostUsd": 0.42,
+    "curated": true,
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "id": "conn-aws-1:AWS/Events:us-east-2",
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "key": "AWS/Events",
+    "name": "EventBridge",
+    "region": "us-east-2",
+    "resourceCount": 2,
+    "health": "ok",
+    "monthToDateCostUsd": 0.0,
+    "curated": false,
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]
+Nota: "curated: true" usa vista con métricas curadas; "curated: false" muestra
+vista genérica.
+
+
+3.4 Respuesta de GET /services/{serviceId}/metrics (200 OK -> MetricDescriptor[])
+---------------------------------------------------------------------------------
+Las métricas curadas siempre van primero.
+[
+  {
+    "ref": {
+      "connectionId": "conn-aws-1",
+      "service": "AWS/Lambda",
+      "metric": "Errors",
+      "dimensions": { "FunctionName": "claudios-chaos" },
+      "stat": "Sum",
+      "region": "us-east-2"
+    },
+    "label": "Errores",
+    "unit": "Count",
+    "curated": true,
+    "description": "Invocaciones que terminaron con error.",
+    "suggestedAlert": {
+      "op": "gt",
+      "value": 5,
+      "windowMinutes": 5
+    }
+  }
+]
+
+
+3.5 Respuesta de POST /metrics/query (200 OK -> Series[])
+---------------------------------------------------------
+[
+  {
+    "ref": {
+      "connectionId": "conn-aws-1",
+      "service": "AWS/Lambda",
+      "metric": "Errors",
+      "dimensions": { "FunctionName": "claudios-chaos" },
+      "stat": "Sum",
+      "region": "us-east-2"
+    },
+    "label": "Errores",
+    "unit": "Count",
+    "periodSeconds": 300,
+    "points": [
+      { "t": "2026-12-12T17:45:00Z", "v": 9 },
+      { "t": "2026-12-12T17:50:00Z", "v": 14 }
+    ],
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]
+
+
+3.6 Respuesta de GET /costs (200 OK -> CostItem[])
+--------------------------------------------------
+[
+  {
+    "connectionId": "conn-aws-1",
+    "provider": "aws",
+    "service": "AWS/Lambda",
+    "amountUsd": 0.42,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-sb-1",
+    "provider": "supabase",
+    "service": "supabase/plan",
+    "amountUsd": 0.0,
+    "periodStart": "2026-12-01",
+    "periodEnd": "2026-12-12",
+    "provenance": {
+      "origin": "estimated",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]
+
+
+3.7 Respuesta de GET /logs (200 OK -> LogEntry[])
+-------------------------------------------------
+Tokens, llaves, contraseñas y correos llegan ocultos con "[redacted]".
+[
+  {
+    "connectionId": "conn-aws-1",
+    "service": "AWS/Lambda",
+    "at": "2026-12-12T17:52:13Z",
+    "level": "error",
+    "message": "claudios-chaos: Simulated failure (scenario lambda-errors)",
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  },
+  {
+    "connectionId": "conn-sb-1",
+    "service": "supabase/api",
+    "at": "2026-12-12T17:50:02Z",
+    "level": "warn",
+    "message": "POST /rest/v1/orders 429 Too Many Requests (apikey=[redacted])",
+    "provenance": {
+      "origin": "real",
+      "fetchedAt": "2026-12-12T18:00:00Z"
+    }
+  }
+]
+
+
+====================================================================
+4. CAMBIOS AL CONTRATO
+====================================================================
+Si algún rol necesita agregar o cambiar un campo o endpoint:
+1. Abrir un PR pequeño solo tocando `contract/openapi.yaml` y `contract/fixtures/`.
+2. Validar con: `python contract/validate.py`
+3. Avisar en los issues de quienes dependen de la forma que cambia (por ejemplo
+   #10, #11, #12, #13 y #14) y actualizar esta guía si cambia el área Conexiones.

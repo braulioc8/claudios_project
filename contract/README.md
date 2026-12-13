@@ -7,6 +7,7 @@ El formato de datos entre el backend y el tablero.
 - `fixtures/`: datos de ejemplo válidos, uno por respuesta. El tablero los usa mientras el backend no existe, y el
   backend puede devolverlos tal cual al principio. Todos llevan `provenance.origin: "demo"`.
 - `validate.py`: comprueba que cada fixture cumpla el contrato.
+- `frontend-payloads.txt`: guía informativa en español con los flujos y ejemplos JSON del área Conexiones (no normativa; la fuente de verdad es `openapi.yaml`).
 
 ```bash
 pip install pyyaml jsonschema
