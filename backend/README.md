@@ -17,13 +17,29 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
+## Conexión AWS (preparación)
+
+`connectors/aws/auth.py` prepara el enlace de CloudFormation y valida el acceso al rol con STS.
+El llamador debe aportar el espacio ya autenticado, un cliente STS y un almacén que implemente
+`ConnectionStore`. El almacén debe vincular cada identificador externo al espacio, vencer los
+pendientes, registrar de forma atómica el ARN y el identificador de manera privada, y garantizar
+reintentos coherentes. La conexión devuelta nunca incluye credenciales temporales.
+
+La configuración del principal y la URL S3 de la plantilla procede de Plataforma. Asumir el rol
+comprueba su confianza, pero no demuestra que tenga todos los permisos necesarios. Para cada sesión
+se aplica una política restrictiva; el acceso completo aún depende del adaptador de persistencia,
+la autenticación y las rutas de #10. No se ha probado en una cuenta AWS real.
+
 ## Instalar y probar
 
-Requiere Python 3.12 (`pytest`, `pyyaml` y `jsonschema` para validar contra `contract/openapi.yaml`):
+Requiere Python 3.12 (`boto3`, `pytest`, `pyyaml`, `jsonschema` y `cfn-lint`; `jsonschema` valida contra `contract/openapi.yaml`):
 
 ```bash
-pip install pytest pyyaml jsonschema
+python -m pip install boto3 pytest pyyaml jsonschema cfn-lint
+python -m unittest discover -s backend/connectors/aws/tests -v
 PYTHONPATH=. pytest backend/catalog/tests -v
+cfn-lint infra/connect-role.yaml
+python contract/validate.py
 ```
 
 Notas del catálogo (`backend/catalog/`):
