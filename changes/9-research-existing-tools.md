@@ -1,0 +1,1 @@
+Se investigó qué ofrecen CloudWatch (incluido el nuevo Omni), Datadog y Grafana y se contrastó con las cuatro razones con que el plan describe nuestro diferencial: tres ya las cubren en parte, y se propone reformular el mensaje del video; la base de conocimiento suma una ficha comparativa con precios y planes gratuitos.
