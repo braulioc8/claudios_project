@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 import type { AlertEvent, Scenario } from '../api/types'
-import { SCENARIOS, awaitAlert } from '../lib/incident'
+import { type IncidentWatch, SCENARIOS, awaitAlert, rulesFor } from '../lib/incident'
 import { clock } from '../lib/format'
+import { teamKey } from '../lib/teamKey'
 import { ProvenanceBadge, Chip } from '../ui/Badges'
 import { Icon } from '../ui/Icon'
 
 type Phase =
   | { name: 'idle' }
   | { name: 'starting' }
+  | { name: 'norule'; watching: string }
   | { name: 'waiting'; startedAt: string }
   | { name: 'fired'; event: AlertEvent }
   | { name: 'late'; startedAt: string }
@@ -26,7 +29,10 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
   const demo = api.mode === 'demo'
   const [scenario, setScenario] = useState<Scenario>('lambda-errors')
   const [phase, setPhase] = useState<Phase>({ name: 'idle' })
-  const known = useRef<Set<string>>(new Set())   // alert ids that existed before the incident started
+  // Live, a write needs the team key: say so before the click instead of after a refusal.
+  const key = useSyncExternalStore(teamKey.subscribe, teamKey.get)
+  const needsKey = !demo && key === ''
+  const watching = useRef<IncidentWatch | null>(null)   // what tells the alert of this incident from any other
   const run = useRef<AbortController | null>(null)
   useEffect(() => () => run.current?.abort(), [])
 
@@ -38,16 +44,16 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
     return ctl
   }
 
-  async function watch(startedAt: string, ctl: AbortController) {
-    setPhase({ name: 'waiting', startedAt })
+  async function watch(incident: IncidentWatch, ctl: AbortController) {
+    setPhase({ name: 'waiting', startedAt: incident.startedAt })
     try {
-      const event = await awaitAlert(api, known.current, { signal: ctl.signal })
+      const event = await awaitAlert(api, incident, { signal: ctl.signal })
       if (ctl.signal.aborted) return
       if (event) {
         setPhase({ name: 'fired', event })
         onFired()
       } else {
-        setPhase({ name: 'late', startedAt })
+        setPhase({ name: 'late', startedAt: incident.startedAt })
       }
     } catch (err) {
       if (!ctl.signal.aborted) setPhase({ name: 'error', message: errorText(err) })
@@ -58,12 +64,19 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
     const ctl = begin()   // created before the first request, so leaving the page cancels even while "starting"
     setPhase({ name: 'starting' })
     try {
-      const before = new Set((await api.alerts()).map((e) => e.id))
+      const [events, rules] = await Promise.all([api.alerts(), api.alertRules()])
       if (ctl.signal.aborted) return
-      known.current = before
+      const ruleIds = new Set(rulesFor(scenario, rules).flatMap((r) => (r.id ? [r.id] : [])))
+      if (ruleIds.size === 0) {
+        // Nothing would catch the incident, and the simulator keeps a cooldown: do not spend it on an incident nobody watches.
+        setPhase({ name: 'norule', watching: SCENARIOS.find((s) => s.id === scenario)?.rule ?? '' })
+        return
+      }
+      const known = new Set(events.map((e) => e.id))
       const started = await api.simulate(scenario)
       if (ctl.signal.aborted) return
-      await watch(started.startedAt, ctl)
+      watching.current = { known, ruleIds, startedAt: started.startedAt }
+      await watch(watching.current, ctl)
     } catch (err) {
       if (!ctl.signal.aborted) setPhase({ name: 'error', message: errorText(err) })
     }
@@ -89,11 +102,14 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
             {SCENARIOS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </label>
-        <button className="btn btn-primary" type="button" onClick={start} disabled={busy}>
+        <button className="btn btn-primary" type="button" onClick={start} disabled={busy || needsKey}>
           <Icon name="alert-triangle" size={16} /> Simular incidente
         </button>
       </div>
       {hint && <p className="muted small">{hint}</p>}
+      {needsKey && (
+        <p className="muted small"><Icon name="lock" size={14} /> Simular un incidente necesita la clave del equipo. Escríbela en <Link to="/conectar">Conectar cuentas</Link>, en «Clave del equipo».</p>
+      )}
       <div aria-live="polite" role="status">
         {phase.name === 'starting' && <p className="muted"><Icon name="clock" size={14} /> Iniciando el incidente…</p>}
         {phase.name === 'waiting' && (
@@ -110,10 +126,13 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
             </p>
           </div>
         )}
+        {phase.name === 'norule' && (
+          <p className="field-error"><Icon name="alert-triangle" size={14} /> Todavía no hay una regla de alerta activa sobre {phase.watching}, así que la alerta no saltaría y no iniciamos el incidente. Crea la regla aquí abajo, en «Nueva regla», y vuelve a intentarlo.</p>
+        )}
         {phase.name === 'late' && (
           <div className="stack">
             <p>Todavía no llega la alerta. Las reglas miran ventanas de varios minutos, así que puede tardar.</p>
-            <button className="btn btn-secondary" type="button" onClick={() => watch(phase.startedAt, begin())}>
+            <button className="btn btn-secondary" type="button" onClick={() => watching.current && watch(watching.current, begin())}>
               <Icon name="refresh" size={16} /> Seguir esperando
             </button>
           </div>

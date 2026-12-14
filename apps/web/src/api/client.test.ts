@@ -44,7 +44,7 @@ describe('api client', () => {
       await vi.advanceTimersByTimeAsync(1000)
       const after = await api.alerts()
       expect(after).toHaveLength(before.length + 1)
-      expect(after[0]).toMatchObject({ state: 'firing', ruleId: 'rule-demo' })
+      expect(after[0]).toMatchObject({ state: 'firing', ruleId: 'rule-demo-latency' })
       expect(before.map((e) => e.id)).not.toContain(after[0].id)
     } finally {
       vi.useRealTimers()

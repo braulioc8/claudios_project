@@ -1,16 +1,52 @@
 import type { Api } from '../api/client'
-import type { AlertEvent, Scenario } from '../api/types'
+import type { AlertEvent, AlertRule, Scenario } from '../api/types'
 
 /** The incidents the contract can start (`SimulationRequest.scenario`), in plain words. */
-export const SCENARIOS: { id: Scenario; label: string; hint: string }[] = [
-  { id: 'lambda-errors', label: 'Errores en una función', hint: 'Una función falla varias veces seguidas.' },
-  { id: 'lambda-latency', label: 'Función lenta', hint: 'Una función tarda más de lo normal en responder.' },
-  { id: 'cost-spike', label: 'Pico de gasto', hint: 'El gasto del mes sube de golpe.' },
+export const SCENARIOS: { id: Scenario; label: string; hint: string; rule: string }[] = [
+  { id: 'lambda-errors', label: 'Errores en una función', hint: 'Una función falla varias veces seguidas.', rule: 'los errores de la función de prueba' },
+  { id: 'lambda-latency', label: 'Función lenta', hint: 'Una función tarda más de lo normal en responder.', rule: 'la duración de la función de prueba' },
+  { id: 'cost-spike', label: 'Pico de gasto', hint: 'El gasto del mes sube de golpe.', rule: 'el gasto del mes' },
 ]
 
-/** The first alert that is firing and was not in the list before the incident started. */
-export function findNewFiring(events: AlertEvent[], known: ReadonlySet<string>): AlertEvent | undefined {
-  return events.find((e) => e.state === 'firing' && !known.has(e.id))
+/**
+ * The function the simulator provokes (`backend/functions/chaos`). The board only uses the name to recognise the rule
+ * that watches it; the name is never sent to the API, which is the one that decides where an incident lands.
+ */
+export const CHAOS_FUNCTION = 'claudios-chaos'
+
+/**
+ * The enabled rules whose alert can come from `scenario`. The contract gives an incident no run id, so the rule is how the
+ * board tells "the alert of the incident I started" from an alert of anything else that fires at the same time.
+ */
+export function rulesFor(scenario: Scenario, rules: AlertRule[]): AlertRule[] {
+  return rules.filter((rule) => {
+    if (!rule.enabled) return false
+    const target = rule.target
+    if (target.kind === 'cost') return scenario === 'cost-spike'
+    const wanted = scenario === 'lambda-errors' ? 'Errors' : scenario === 'lambda-latency' ? 'Duration' : undefined
+    return wanted !== undefined && target.ref.service === 'AWS/Lambda' && target.ref.metric === wanted
+      && target.ref.dimensions?.FunctionName === CHAOS_FUNCTION
+  })
+}
+
+/** What identifies the alert of one incident: which alerts were there before, which rules watch it, and when it began. */
+export interface IncidentWatch {
+  /** Ids of the alerts that existed before the incident started. */
+  known: ReadonlySet<string>
+  /** Ids of the rules that watch this incident (`rulesFor`). An alert of any other rule is not ours. */
+  ruleIds: ReadonlySet<string>
+  /** When the API says the incident started (`SimulationStarted.startedAt`). */
+  startedAt: string
+}
+
+/** The alert timestamp comes from the evaluator's clock and `startedAt` from the simulator's: allow a little drift. */
+export const CLOCK_DRIFT_MS = 60_000
+
+/** The first alert that is firing, is new, belongs to a rule watching this incident and is not older than it. */
+export function findNewFiring(events: AlertEvent[], watch: IncidentWatch): AlertEvent | undefined {
+  const since = Date.parse(watch.startedAt) - CLOCK_DRIFT_MS
+  return events.find((e) =>
+    e.state === 'firing' && !watch.known.has(e.id) && watch.ruleIds.has(e.ruleId) && Date.parse(e.at) >= since)
 }
 
 export interface WaitOptions {
@@ -34,19 +70,19 @@ const realSleep = (ms: number, signal?: AbortSignal) =>
   })
 
 /**
- * Polls `GET /alerts` until an alert that was not in `known` is firing.
+ * Polls `GET /alerts` until the alert of this incident is firing (`findNewFiring`).
  * Returns it, or `null` if the time ran out or the wait was cancelled. Throws if the API keeps failing.
  */
 export async function awaitAlert(
   api: Pick<Api, 'alerts'>,
-  known: ReadonlySet<string>,
+  watch: IncidentWatch,
   { intervalMs = 3000, timeoutMs = 300_000, signal, maxFailures = 3, sleep = realSleep, now = Date.now }: WaitOptions = {},
 ): Promise<AlertEvent | null> {
   const deadline = now() + timeoutMs
   let failures = 0
   while (!signal?.aborted) {
     try {
-      const found = findNewFiring(await api.alerts(), known)
+      const found = findNewFiring(await api.alerts(), watch)
       if (found) return found
       failures = 0
     } catch (err) {

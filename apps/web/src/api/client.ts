@@ -36,18 +36,30 @@ export interface Api {
 /** In demo mode there is no backend: a made-up alert appears this long after the incident starts. */
 const DEMO_ALERT_DELAY_MS = 2500
 
-const DEMO_ALERT_TEXT: Record<Scenario, { value: number; threshold: number; message: string }> = {
-  'lambda-errors': { value: 12, threshold: 5, message: 'La función de prueba tuvo 12 errores en 5 minutos (límite: 5). Revisa sus registros recientes.' },
-  'lambda-latency': { value: 4.8, threshold: 3, message: 'La función de prueba tardó 4,8 s en responder (límite: 3 s). Revisa qué la está frenando.' },
-  'cost-spike': { value: 41.2, threshold: 35, message: 'El gasto del mes subió a $41.20 (límite: $35.00). Mira en Costos qué servicio lo causó.' },
+/**
+ * The rule each demo incident "trips". Errors and cost are the rules of contract/fixtures/alert-rules.json; the
+ * fixtures have none for a slow function, so the demo brings its own (below) and lists it with the others.
+ */
+const DEMO_LATENCY_RULE: AlertRule = {
+  id: 'rule-demo-latency',
+  name: 'Función de demo lenta',
+  target: { kind: 'metric', ref: { connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric: 'Duration', dimensions: { FunctionName: 'claudios-chaos' }, stat: 'Average', region: 'us-east-2' } },
+  threshold: { op: 'gt', value: 3, windowMinutes: 5 },
+  notify: ['equipo@example.com'],
+  enabled: true,
+}
+
+const DEMO_ALERT: Record<Scenario, { ruleId: string; value: number; threshold: number; message: string }> = {
+  'lambda-errors': { ruleId: 'rule-1', value: 12, threshold: 5, message: 'La función de prueba tuvo 12 errores en 5 minutos (límite: 5). Revisa sus registros recientes.' },
+  'lambda-latency': { ruleId: DEMO_LATENCY_RULE.id!, value: 4.8, threshold: 3, message: 'La función de prueba tardó 4,8 s en responder (límite: 3 s). Revisa qué la está frenando.' },
+  'cost-spike': { ruleId: 'rule-2', value: 41.2, threshold: 35, message: 'El gasto del mes subió a $41.20 (límite: $35.00). Mira en Costos qué servicio lo causó.' },
 }
 
 const demoAlert = (scenario: Scenario, at: string): AlertEvent => ({
   id: `evt-demo-${Date.parse(at)}`,
-  ruleId: 'rule-demo',
   state: 'firing',
   at,
-  ...DEMO_ALERT_TEXT[scenario],
+  ...DEMO_ALERT[scenario],
 })
 
 /**
@@ -77,7 +89,7 @@ function demoApi(alertDelayMs: number): Api {
     queryMetrics: (q) => wait(fixtures.metricsQuery.filter((s) => q.refs.some((r) => sameRef(r, s.ref)))),
     costs: () => wait(fixtures.costs),
     logs: (limit = 50) => wait(fixtures.logs.slice(0, limit)),
-    alertRules: () => wait(fixtures.alertRules),
+    alertRules: () => wait([...fixtures.alertRules, DEMO_LATENCY_RULE]),
     alerts: () => wait([...simulated, ...fixtures.alerts]),
     createAlertRule: (rule) => wait({ ...rule, id: `rule-demo-${Date.now()}` }),
     simulate: (scenario) => {
