@@ -1,11 +1,14 @@
 """The assistant behind POST /copilot. Bedrock is simulated, but its requests are checked against the real API shape."""
 from datetime import datetime, timedelta, timezone
 import json
+import pathlib
 import unittest
+from unittest import mock
 
 import boto3
 from botocore.stub import ANY, Stubber
 from moto import mock_aws
+import yaml
 
 from backend.connectors.aws.costs import InMemoryCostCache
 from backend.functions.api.accounts import Accounts
@@ -15,7 +18,9 @@ from backend.functions.api.store import MemoryStore
 from backend.functions.api.tests.test_accounts import FakeAws
 from backend.functions.api.tests.test_api import RULE, check
 from backend.functions.copilot.assistant import MAX_ROUNDS, Assistant, DailyQuota, _plain
-from backend.functions.copilot.tools import Tools
+from backend.functions.copilot.tools import BadCall, Tools
+
+ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 KEYS = {"region_name": "us-east-2", "aws_access_key_id": "testing", "aws_secret_access_key": "testing"}
 LAMBDA = "conn-aws-1:AWS/Lambda:us-east-2"
@@ -56,10 +61,10 @@ class AssistantTest(unittest.TestCase):
                 {"modelId": "amazon.nova-lite-v1:0", "messages": ANY, "system": ANY, "inferenceConfig": ANY,
                  "toolConfig": ANY})
 
-    def ask(self, question="¿Hubo errores hoy?", accounts=None):
+    def ask(self, question="¿Hubo errores hoy?", accounts=None, key=None):
         assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", self.quota, elapsed=lambda: next(self.seconds))
         return App(self.store, "key", accounts, copilot=assistant).handle(
-            "POST", "/copilot", {}, json.dumps({"question": question}), None)
+            "POST", "/copilot", {}, json.dumps({"question": question}), key)
 
     def found(self, turn=1):
         """What the lookup gave to the model."""
@@ -103,7 +108,7 @@ class AssistantTest(unittest.TestCase):
     def test_it_stops(self):
         self.script(*[looks_up("list_services")] * MAX_ROUNDS)
         self.assertEqual(self.ask()[0], 504)
-        self.seconds = iter((0, 1, 60))
+        self.seconds = iter((0, 1, 2, 60))
         self.script(looks_up("list_services"))
         status, body = self.ask()
         self.assertEqual((status, body["code"]), (504, "too_long"))
@@ -117,6 +122,48 @@ class AssistantTest(unittest.TestCase):
         results = [block["toolResult"] for block in self.sent[1]["messages"][-1]["content"]]
         self.assertEqual([r["toolUseId"] for r in results], [f"id-{i}" for i in range(6)])
         self.assertEqual(["demasiadas" in r["content"][0]["text"] for r in results], [False] * 4 + [True] * 2)
+
+    def test_lookup_limit_applies_across_all_rounds(self):
+        call = looks_up("list_alerts")[1][1]["toolUse"]
+        turn = lambda *ids: ("tool_use", [{"toolUse": {**call, "toolUseId": item}} for item in ids])
+        self.script(turn("id-1", "id-2"), turn("id-3", "id-4"), turn("id-5"), says("Listo."))
+        self.assertEqual(self.ask()[0], 200)
+        results = [block["toolResult"] for request in self.sent[1:4]
+                   for block in request["messages"][-1]["content"]]
+        self.assertEqual([result["toolUseId"] for result in results], [f"id-{i}" for i in range(1, 6)])
+        self.assertEqual(["demasiadas" in result["content"][0]["text"] for result in results],
+                         [False, False, False, False, True])
+
+    def test_tool_call_is_skipped_after_time_budget(self):
+        self.script(looks_up("list_services"), says("No hubo tiempo."))
+        self.seconds = iter((0, 0, 17, 17))
+        status, body = self.ask()
+        self.assertEqual((status, body["code"]), (504, "too_long"))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_slow_tool_uses_time_budget_and_stops_following_model_calls(self):
+        self.script(looks_up("list_services"), says("No hubo tiempo."))
+        self.seconds = iter((0, 0, 1, 17, 17))
+
+        def slow_lookup(*_args):
+            next(self.seconds)  # the tool finishes after the request budget is gone
+            return {"content": [{"text": "datos"}]}
+
+        with mock.patch.object(Assistant, "_look_up", side_effect=slow_lookup):
+            status, body = self.ask()
+        self.assertEqual((status, body["code"]), (504, "too_long"))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_quota_storage_errors_are_retryable_responses(self):
+        class BrokenQuota:
+            def take(self):
+                raise RuntimeError("private storage detail")
+
+        assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", BrokenQuota())
+        status, body = App(self.store, "key", copilot=assistant).handle(
+            "POST", "/copilot", {}, '{"question":"¿Qué pasó?"}', None)
+        self.assertEqual((status, body["code"]), (503, "temporarily_unavailable"))
+        self.assertNotIn("private", json.dumps(body))
 
     def test_what_cannot_be_answered(self):
         for question in ("", " ", None, "x" * 1001):
@@ -151,7 +198,7 @@ class AssistantTest(unittest.TestCase):
         aws, accounts = self.connected()
         self.script(looks_up("list_services"), looks_up("read_metrics", serviceId="aws-1:AWS/Lambda:us-east-2", hours=3),
                     looks_up("compare_costs", period="month"), says("Gastaste 1.5 USD."))
-        status, body = self.ask("¿Por qué subió mi factura?", accounts)
+        status, body = self.ask("¿Por qué subió mi factura?", accounts, key="key")
         self.assertEqual((status, body["answer"]), (200, "Gastaste 1.5 USD."))
         check("CopilotAnswer", body)
         self.assertEqual(json.loads(self.found(2)[1])[0]["total"], 2.0)
@@ -159,11 +206,28 @@ class AssistantTest(unittest.TestCase):
         self.assertEqual((costs["totalUsd"], costs["previousTotalUsd"], costs["changeUsd"]), (1.5, 1.5, 0))
         self.assertEqual(len(aws.cost_calls), 2)   # this month was already paid for by list_services
 
+    def test_public_copilot_cannot_read_historical_costs(self):
+        aws, accounts = self.connected()
+        self.script(looks_up("compare_costs", period="month"), says("No pude leer el periodo anterior."))
+        status, body = self.ask("¿Por qué subió mi factura?", accounts)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.found()[0], "error")
+        self.assertIn("clave del equipo", self.found()[1])
+        self.assertEqual(len(aws.cost_calls), 1)
+        self.assertEqual(aws.cost_calls[0][1]["Start"], datetime.now(timezone.utc).date().replace(day=1).isoformat())
+
+    def test_wrong_team_key_cannot_read_historical_costs(self):
+        aws, accounts = self.connected()
+        self.script(looks_up("compare_costs", period="month"), says("No pude leer el periodo anterior."))
+        self.assertEqual(self.ask("¿Por qué subió mi factura?", accounts, key="wrong")[0], 200)
+        self.assertEqual(self.found()[0], "error")
+        self.assertEqual(len(aws.cost_calls), 1)
+
     def test_a_failing_provider_is_told_to_the_model(self):
         aws, accounts = self.connected()
         aws.cost_fails = True
         self.script(looks_up("compare_costs", period="week"), says("No pude leer tus costos."))
-        self.assertEqual(self.ask(accounts=accounts)[0], 200)
+        self.assertEqual(self.ask(accounts=accounts, key="key")[0], 200)
         self.assertEqual(self.found()[0], "error")
 
 
@@ -184,6 +248,14 @@ class ToolsTest(unittest.TestCase):
             with self.subTest(f"{day} {period}"):
                 self.assertEqual(self.ranges(day, period), expected)
 
+    def test_cost_comparison_is_limited_to_once_per_question(self):
+        tools = Tools(lambda _path, _query: [], None, datetime(2026, 12, 13, tzinfo=timezone.utc), False)
+        with self.assertRaises(BadCall):
+            tools.compare_costs({"period": "invalid"})
+        tools.compare_costs({"period": "month"})
+        with self.assertRaisesRegex(BadCall, "una comparación"):
+            tools.compare_costs({"period": "week"})
+
     def test_hours_are_shown_in_the_team_time(self):
         series = {"label": "Errores", "unit": "Count", "ref": {"stat": "p95"}, "points": [
             {"t": "2026-12-12T21:00:00Z", "v": 4}, {"t": "2026-12-12T20:00:00Z", "v": 1}]}
@@ -192,6 +264,43 @@ class ToolsTest(unittest.TestCase):
 
     def test_plain_text(self):
         self.assertEqual(_plain("<thinking>a</thinking>\n## Hola **tú**"), "Hola tú")
+
+
+class CloudFormationLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_cloudformation_tag(loader, _suffix, node):
+    if isinstance(node, yaml.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    return loader.construct_mapping(node)
+
+
+CloudFormationLoader.add_multi_constructor("!", _construct_cloudformation_tag)
+
+
+class CopilotInfrastructureTest(unittest.TestCase):
+    def test_copilot_is_off_by_default_and_requests_are_bounded(self):
+        template = yaml.load((ROOT / "infra" / "template.yaml").read_text(encoding="utf-8"),
+                             Loader=CloudFormationLoader)
+        self.assertEqual(template["Parameters"]["CopilotDailyQuestions"]["Default"], 0)
+        resources = template["Resources"]
+        cache = resources["CacheTable"]["Properties"]
+        self.assertEqual(cache["BillingMode"], "PROVISIONED")
+        self.assertEqual(cache["ProvisionedThroughput"], {"ReadCapacityUnits": 5, "WriteCapacityUnits": 5})
+        route_limits = resources["HttpApi"]["Properties"]["DefaultRouteSettings"]
+        self.assertLessEqual(route_limits["ThrottlingBurstLimit"], 5)
+        self.assertLessEqual(route_limits["ThrottlingRateLimit"], 3)
+        role_policies = resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
+        assume_role = next(item for item in role_policies if item.get("Action") == "sts:AssumeRole")
+        self.assertIn("${AWS::StackName}-api", assume_role["Condition"]["ArnEquals"]["lambda:SourceFunctionArn"])
+        bedrock = next(item for item in role_policies if item.get("Action") == "bedrock:InvokeModel")
+        self.assertEqual(
+            bedrock["Condition"]["ArnEquals"]["lambda:SourceFunctionArn"],
+            "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api",
+        )
 
 
 @mock_aws

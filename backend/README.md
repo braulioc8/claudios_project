@@ -212,9 +212,8 @@ acepta el mes en curso, porque AWS cobra cada periodo nuevo.
 | `read_logs` | Registros recientes (en AWS, la última hora) |
 | `list_alerts` | Alertas y reglas |
 
-- **Solo lee, y solo lo que ya es público.** La excepción son esos cuatro periodos de costo, que sin asistente piden la clave.
-- **No pide clave,** como las demás lecturas. Por eso tiene topes: preguntas por día entre todos (`CopilotDailyQuestions`,
-  200 si no se cambia; 0 lo apaga; al llegar responde 429), cinco vueltas al modelo, cuatro consultas por vuelta y 600 tokens por respuesta.
+- **Solo lee y conserva las mismas reglas de acceso que la API.** El costo del mes en curso es público; las comparaciones con periodos anteriores requieren la clave del equipo, igual que `GET /costs`.
+- **La pregunta puede ser pública.** `CopilotDailyQuestions` limita las respuestas diarias entre todos y vale 0 por defecto (apagado); al llegar responde 429. Cada pregunta admite hasta cinco vueltas al modelo, cuatro consultas a herramientas en total, una comparación de costos y 600 tokens de salida por vuelta. El API limita el ritmo de todas sus rutas a 3 solicitudes por segundo y ráfagas de 5 para mantener acotadas las escrituras de la tabla compartida.
 - **Costo:** USD 0.06 por millón de tokens de entrada y 0.24 de salida. Cada pregunta deja en los registros sus tokens y su
   costo, nunca el texto. `compare_costs` puede sumar consultas a Cost Explorer (USD 0.01 cada una, en caché 6 horas).
 - **Sin cuentas conectadas,** la respuesta empieza con «Con datos de ejemplo:»; lo agrega el código, no el modelo.

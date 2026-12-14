@@ -17,8 +17,8 @@ from .tools import SPECS, TEAM_TIME, BadCall, Tools
 log = logging.getLogger(__name__)
 log.setLevel(logging.INFO)   # Lambda drops INFO by default, and the cost of each question is logged at that level
 
-MAX_QUESTION, MAX_ROUNDS, MAX_LOOKUPS, MAX_TOKENS, MAX_RESULT = 1000, 5, 4, 600, 12000   # lookups: per round
-SECONDS = 16   # to start the last call to the model: with its 8 s limit, it ends before the function does
+MAX_QUESTION, MAX_ROUNDS, MAX_LOOKUPS, MAX_TOKENS, MAX_RESULT = 1000, 5, 4, 600, 12000   # lookups per question
+SECONDS = 16   # budget for model and tools; the API Lambda timeout is 29 s
 USD_PER_MILLION = {"amazon.nova-lite-v1:0": (0.06, 0.24)}   # input, output; us-east-2, 2026-12-11
 
 PROMPT = """Eres el copiloto de Claudios, un tablero que muestra los servicios de AWS, Supabase y Firebase de una persona.
@@ -88,7 +88,12 @@ class Assistant:
         question = body.get("question") if isinstance(body, dict) else None
         if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION:
             raise CopilotError(400, "invalid_request", f"Escribe una pregunta de hasta {MAX_QUESTION} caracteres.")
-        if not self._quota.take():
+        try:
+            allowed = self._quota.take()
+        except Exception:
+            log.error("copilot quota unavailable")
+            raise CopilotError(503, "temporarily_unavailable", "El copiloto no está disponible en este momento.") from None
+        if not allowed:
             raise CopilotError(429, "quota_exceeded", "El copiloto llegó al límite de preguntas de hoy. Vuelve mañana.")
         now, used = self._clock(), {"inputTokens": 0, "outputTokens": 0}
         tools = Tools(read, query, now, demo)
@@ -126,8 +131,10 @@ class Assistant:
                 return text
             messages.append({"role": "assistant", "content": content})
             results = []
-            for i, call in enumerate(block["toolUse"] for block in content if "toolUse" in block):
-                if i < MAX_LOOKUPS:
+            for call in (block["toolUse"] for block in content if "toolUse" in block):
+                if self._elapsed() - start > SECONDS:
+                    result = _error("Se agotó el tiempo disponible para consultar más datos.")
+                elif len(lookups) < MAX_LOOKUPS:
                     lookups.append(call["name"])
                     result = self._look_up(tools, call, explain)
                 else:   # every request needs its answer, or Bedrock rejects the conversation

@@ -58,6 +58,7 @@ class Tools:
                  now: datetime, demo: bool) -> None:
         self._read, self._query, self._now, self._demo = read, query, now, demo
         self.references: list[dict[str, Any]] = []
+        self._cost_comparisons = 0
 
     def run(self, name: str, request: Mapping[str, Any]) -> Any:
         known = {spec["toolSpec"]["name"] for spec in SPECS}
@@ -82,6 +83,9 @@ class Tools:
             before = first - timedelta(days=7), first - timedelta(days=1)
         else:
             raise BadCall("period debe ser month o week.")
+        if self._cost_comparisons >= 1:
+            raise BadCall("Solo se permite una comparación de costos por pregunta.")
+        self._cost_comparisons += 1
         if self._demo:
             spent = self._spent(first, last)
             return {"note": "Los datos de ejemplo no tienen un periodo anterior para comparar.",

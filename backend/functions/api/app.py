@@ -79,7 +79,7 @@ class App:
             store, write_key, accounts, dashboard_url, copilot
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
-               key: str | None) -> tuple[int, Any]:
+               key: str | None, caller_function_arn: str | None = None) -> tuple[int, Any]:
         """Answer one request with (status, JSON-ready body). `path` is already URL-decoded."""
         if method == "OPTIONS":   # CORS preflight: the ANY route sends it here and API Gateway adds the headers
             return 204, None
@@ -94,8 +94,8 @@ class App:
             if (method, path) == ("POST", "metrics/query"):
                 return 200, self._query(_json(body))
             if (method, path) == ("POST", "copilot"):
-                return 200, self._ask_copilot(_json(body))
-            return self._write(method, path, body, authorized)
+                return 200, self._ask_copilot(_json(body), authorized)
+            return self._write(method, path, body, authorized, caller_function_arn)
         except validation.Invalid as error:
             return 400, {"code": "invalid_request", "message": str(error)}
         except (ApiError, CopilotError) as error:
@@ -112,14 +112,14 @@ class App:
         invalid = ApiError(400, "invalid_request", "Alguna métrica no es de una cuenta o región conectada.")
         return _ask(invalid, self._accounts.query, connected, refs, *validation.metric_range(body))
 
-    def _ask_copilot(self, body: Any) -> Any:
-        """Public like the reads it makes: it changes nothing, and its daily limit bounds what it can cost."""
+    def _ask_copilot(self, body: Any, authorized: bool) -> Any:
+        """Answer under the same read authorization rules as the direct API routes."""
         if self._copilot is None:
             raise ApiError(503, "not_configured", "El copiloto no está configurado en este despliegue.")
         return self._copilot.answer(
             body, query=self._query, demo=not self._connected(),
-            # Costs of other periods need the key because each range is charged; the assistant can only ask for four.
-            read=lambda path, query: self._read(path, query, authorized=path == "costs"),
+            # The assistant observes the same access rules as direct reads. Historical costs need the team key.
+            read=lambda path, query: self._read(path, query, authorized=authorized),
             explain=lambda error: getattr(error, "message", str(error))
             if isinstance(error, (ApiError, validation.Invalid)) else None)
 
@@ -181,7 +181,8 @@ class App:
             return [e for e in fixture("logs") if _matches(e, wanted)][:_limit(query)]
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
 
-    def _write(self, method: str, path: str, body: str | None, authorized: bool) -> tuple[int, Any]:
+    def _write(self, method: str, path: str, body: str | None, authorized: bool,
+               caller_function_arn: str | None = None) -> tuple[int, Any]:
         if not authorized:
             raise ApiError(401, "unauthorized", "Esta acción necesita la clave del equipo.")
         root, _, item_id = path.partition("/")

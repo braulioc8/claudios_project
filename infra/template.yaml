@@ -46,7 +46,7 @@ Parameters:
     Description: Id of the project to show. Needed when the account that authorizes has several.
   CopilotDailyQuestions:
     Type: Number
-    Default: 200
+    Default: 0
     MinValue: 0
     Description: Questions the assistant answers per day for everyone together. Asking is public and Bedrock charges. 0 turns it off.
 
@@ -71,8 +71,8 @@ Resources:
         AllowHeaders: [content-type, x-claudios-key]
         MaxAge: 3600
       DefaultRouteSettings:
-        ThrottlingRateLimit: 20
-        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 3
+        ThrottlingBurstLimit: 5
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -120,9 +120,15 @@ Resources:
             - Effect: Allow   # the assistant: only this model, in this region
               Action: bedrock:InvokeModel
               Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
             - Effect: Allow   # the roles created by connect-role.yaml: their name starts with the stack's name
               Action: sts:AssumeRole
               Resource: arn:aws:iam::*:role/claudios-readonly-*
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
       Events:
         # One route: the service ids contain "/" and ":", so the function does the routing.
         Any:
@@ -156,7 +162,7 @@ Resources:
   CacheTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      BillingMode: PROVISIONED   # the always-free tier covers provisioned capacity only (25 + 25 per account)
+      BillingMode: PROVISIONED
       ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
       AttributeDefinitions:
         - { AttributeName: pk, AttributeType: S }
