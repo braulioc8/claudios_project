@@ -134,6 +134,7 @@ Resources:
       FunctionName: !Sub '${AWS::StackName}-chaos'
       Handler: backend.functions.chaos.simulator.probe_handler
       Role: !GetAtt ChaosProbeRole.Arn
+      Timeout: 10
       LoggingConfig:
         LogGroup: !Ref ChaosProbeLogGroup
 

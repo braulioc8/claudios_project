@@ -7,6 +7,8 @@ import unittest
 import yaml
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
+from backend.functions.chaos.simulator import LATENCY_SECONDS
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 
@@ -57,6 +59,7 @@ class SimulatorInfrastructureTest(unittest.TestCase):
         self.assertEqual(probe["FunctionName"], {"!Sub": "${AWS::StackName}-chaos"})
         self.assertEqual(probe["Handler"], "backend.functions.chaos.simulator.probe_handler")
         self.assertEqual(probe["Role"], {"!GetAtt": "ChaosProbeRole.Arn"})
+        self.assertGreater(probe["Timeout"], LATENCY_SECONDS)
         self.assertNotIn("Events", probe)
         self.assertEqual(probe["LoggingConfig"]["LogGroup"], {"!Ref": "ChaosProbeLogGroup"})
 
