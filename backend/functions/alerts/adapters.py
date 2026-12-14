@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping
 
+from .evaluator import METRIC_INGESTION_GRACE
 from .integration import RuleSnapshot
 
 
@@ -51,7 +52,9 @@ class AccountsMetricSource:
         if provider not in ("aws", "firebase"):
             return [], "end"
 
-        end = _utc(at)
+        # Query a window ending two minutes ago so late provider buckets are not
+        # skipped by the next scheduled evaluation.
+        end = _utc(at) - METRIC_INGESTION_GRACE
         start = end - timedelta(minutes=window)
         series = self._accounts.query([connection], [dict(ref)], start, end, window * 60)
         # CloudWatch datapoints identify the bucket start; Cloud Monitoring returns

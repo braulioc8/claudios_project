@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import json
 from typing import Any, Mapping, Protocol, Sequence
 
-from .evaluator import _time, build_events, evaluate_cost_rule, evaluate_rules
+from .evaluator import METRIC_INGESTION_GRACE, _time, build_events, evaluate_cost_rule, evaluate_rules
 
 
 @dataclass(frozen=True)
@@ -101,7 +101,8 @@ def _run_rule(snapshot, metric_source, store, *, at, now, cost_source=None):
     rule = snapshot.rule
     if rule.get("enabled") is True and rule.get("target", {}).get("kind") == "metric":
         series, point_timestamps = metric_source.query(snapshot, at=at)
-        assessment = evaluate_rules([rule], series, at=at, point_timestamps=point_timestamps)[0]
+        assessment = evaluate_rules([rule], series, at=at, point_timestamps=point_timestamps,
+                                    ingestion_delay=METRIC_INGESTION_GRACE)[0]
     elif rule.get("target", {}).get("kind") == "cost":
         costs = cost_source.query(snapshot, at=at) if rule.get("enabled") is True and cost_source else None
         assessment = evaluate_cost_rule(rule, costs, at=at)

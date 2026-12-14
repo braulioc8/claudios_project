@@ -30,8 +30,8 @@ class AccountsMetricSourceTests(unittest.TestCase):
         args = accounts.query.call_args.args
         self.assertEqual(args[0], [connection])
         self.assertEqual(args[1], [REF])
-        self.assertEqual(args[2], datetime(2026, 12, 13, 19, 55, tzinfo=timezone.utc))
-        self.assertEqual(args[3], datetime(2026, 12, 13, 20, 0, tzinfo=timezone.utc))
+        self.assertEqual(args[2], datetime(2026, 12, 13, 19, 53, tzinfo=timezone.utc))
+        self.assertEqual(args[3], datetime(2026, 12, 13, 19, 58, tzinfo=timezone.utc))
         self.assertEqual(args[4], 300)
 
     def test_firebase_uses_bucket_end_times(self):

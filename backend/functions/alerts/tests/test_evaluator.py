@@ -3,7 +3,12 @@ import json
 from pathlib import Path
 import unittest
 
-from backend.functions.alerts.evaluator import build_events, evaluate_cost_rule, evaluate_rules
+from backend.functions.alerts.evaluator import (
+    METRIC_INGESTION_GRACE,
+    build_events,
+    evaluate_cost_rule,
+    evaluate_rules,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -65,6 +70,21 @@ class EvaluatorTests(unittest.TestCase):
         self.series[0]["points"] = [{"t": self.at, "v": 0}]
         result = evaluate_rules(self.rules, self.series, at=self.at, point_timestamps="start")
         self.assertEqual(result[0]["reason"], "missing_recent_point")
+
+    def test_delayed_complete_bucket_stays_inside_the_metric_window(self):
+        rule = copy.deepcopy(self.rules[0])
+        rule["threshold"]["windowMinutes"] = 5
+        series = copy.deepcopy(self.series[:1])
+        series[0]["periodSeconds"] = 300
+        # The five-minute bucket ended seven minutes ago; its late publication
+        # is still accepted within the two-minute evaluation grace.
+        series[0]["points"] = [{"t": "2026-12-12T17:48:00Z", "v": 6}]
+        delayed = evaluate_rules([rule], series, at=self.at, point_timestamps="start",
+                                 ingestion_delay=METRIC_INGESTION_GRACE)
+        self.assertEqual(delayed[0]["status"], "firing")
+
+        without_grace = evaluate_rules([rule], series, at=self.at, point_timestamps="start")
+        self.assertEqual(without_grace[0]["reason"], "missing_recent_point")
 
     def test_invalid_timestamp_is_visible(self):
         self.series[0]["points"] = [{"t": "invalid", "v": 0}]

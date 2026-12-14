@@ -11,6 +11,9 @@ import math
 from backend.shared.redaction import redact_message
 
 
+METRIC_INGESTION_GRACE = timedelta(minutes=2)
+
+
 def _time(value):
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
@@ -23,14 +26,18 @@ def _ref(ref):
             ref.get("region"), tuple(sorted(ref.get("dimensions", {}).items())))
 
 
-def evaluate_rules(rules, series, *, at, point_timestamps):
+def evaluate_rules(rules, series, *, at, point_timestamps, ingestion_delay=timedelta(0)):
     """Return one assessment per rule, with an explicit reason if unavailable.
 
     Only one already aggregated point matching the entire window is accepted.
     The caller specifies whether point timestamps mark the start or end of a
-    period. Only a complete period ending in [at - window, at] is accepted.
+    period. An optional ingestion delay shifts the complete evaluation window
+    back while event time remains the caller-supplied `at`.
     """
     now = _time(at)
+    if not isinstance(ingestion_delay, timedelta) or ingestion_delay < timedelta(0):
+        raise ValueError("ingestion_delay must be a non-negative duration")
+    now -= ingestion_delay
     if point_timestamps not in ("start", "end"):
         raise ValueError("point_timestamps must be start or end")
     results = []

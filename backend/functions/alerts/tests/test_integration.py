@@ -89,7 +89,7 @@ class IntegrationTests(unittest.TestCase):
         self.metrics.series[0]["points"] = []
         self.run_cycle("2026-12-12T18:01:00Z")
         self.assertEqual(self.store.read_state("workspace-a", "rule-1", "demo").state, "firing")
-        self.metrics.series[0]["points"] = [{"t": "2026-12-12T18:01:00Z", "v": 0}]
+        self.metrics.series[0]["points"] = [{"t": "2026-12-12T17:59:00Z", "v": 0}]
         self.run_cycle("2026-12-12T18:01:00Z")
         self.assertEqual([e["state"] for e in self.store.outbox], ["firing", "resolved"])
 
