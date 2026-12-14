@@ -38,9 +38,9 @@ Navegador (React)  --> API Gateway --> Lambda "api" --> conectores --> AWS (rol 
   en Amplify Hosting                       |                      \-> Supabase (OAuth)   \-> Google/Firebase (OAuth)
   con escritura protegida por x-claudios-key |-> DynamoDB (conexiones, reglas, tableros, caché; eventos #31 pendientes)
                                            |-> Secrets Manager (tokens OAuth cifrados)
-                                           \-> Bedrock (asistente previsto; #15, pendiente de despliegue y prueba)
-Flujo de alertas #31 (pendiente de integrar y desplegar): EventBridge Scheduler --> Lambda "alerts" --> evaluación --> SNS (correo) + DynamoDB
-Botón "simular incidente" --> Lambda "chaos" (previsto en #32; pendiente de integración y prueba real)
+                                           \-> Bedrock (backend activo en la API #62; interfaz en el tablero pendiente #15)
+EventBridge (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo probado en vivo #13/#66) + DynamoDB
+Botón "simular incidente" --> Lambda "chaos" (backend probado en vivo #13/#66; disparador web en integración #58)
 ```
 
 - **Consultamos en vivo con caché corta;** no copiamos series de tiempo a nuestra base. Menos piezas, menos fallos.
@@ -63,11 +63,12 @@ Botón "simular incidente" --> Lambda "chaos" (previsto en #32; pendiente de int
 - **Costos de AWS:** Cost Explorer agrupado por servicio. Cada consulta cuesta USD 0.01, así que se guarda en caché
   (DynamoDB con TTL). `GetMetricData` cuesta USD 0.01 por cada 1 000 métricas pedidas.
 - **Regiones:** las métricas son por región; cada conexión guarda sus regiones y el descubrimiento las recorre.
-- **Alertas:** el evaluador periódico, su horario y el envío de correo por SNS siguen pendientes de integrar y
-  probar (#31). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
-- **Asistente de IA:** está previsto un chat con Bedrock (Converse con herramientas) que consulte nuestra propia API;
-  el PR #62 aún debe desplegarse y probarse (#15). Si el jurado valora el "toolkit de integración" del reto, se
-  evaluará esa integración por separado.
+- **Alertas:** el evaluador periódico cada minuto, el simulador de incidentes y el envío de correo por SNS (`firing`
+  y `resolved`) ya están desplegados y probados en vivo en la pila demo (`#13`, `#66`); en el tablero sigue en
+  integración el botón del simulador (`#58`). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
+- **Asistente de IA:** backend con Bedrock (Converse con herramientas sobre nuestra propia API) activo en la API
+  (`#62`); la interfaz de conversación en el tablero sigue pendiente (`#15`). Si el jurado valora el "toolkit de
+  integración" del reto, se evaluará esa integración por separado.
 - **Acceso de escritura:** las lecturas del tablero son públicas; conectar cuentas, cambiar reglas o simular incidentes
   exige la clave del equipo en el encabezado x-claudios-key. Los correos en notify se ocultan al público sin esa clave.
 
@@ -160,9 +161,11 @@ revisión contra `docs/knowledge/competencia.md`.
 3. Abro un servicio: métricas con nombres simples en español; fijo una en mi tablero.
 4. Supabase y Firebase en la misma pantalla (mostrando solo las capacidades realmente verificadas según el plan; sin
    prometer métricas de Supabase en plan Free si el endpoint no las entrega).
-5. Si #31 y #32 están desplegados y probados, aprieto "simular incidente": los errores suben, salta la alerta y
-   llega el correo. Si no, omito este paso y no presento alertas demo como avisos reales.
-6. Si el asistente está desplegado y probado (#15), le pregunto qué pasó y qué revisar; si no, omito este paso.
+5. Aprieto "simular incidente" (backend y correos SNS `firing`/`resolved` ya probados en vivo en `#13`/`#66`; si el
+   disparador en el tablero `#58` no está fusionado al grabar, muestro la prueba contra la API o aplico el Plan B sin
+   presentar alertas demo como avisos reales).
+6. Pregunto al asistente qué pasó y qué revisar (backend con Bedrock activo en `#62`; si la interfaz de conversación
+   en el tablero `#15` sigue pendiente al grabar, muestro la respuesta de la API o omito este paso).
 7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
 
 La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
