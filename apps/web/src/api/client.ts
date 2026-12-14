@@ -83,7 +83,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
     // Every change asks for the team key. Without one we do not send a request we know the API will refuse.
     const writes = (init?.method ?? 'GET').toUpperCase() !== 'GET' && !READS_BY_POST.has(path.split('?')[0])
     const key = writes ? getKey() : ''
-    if (writes && !key) throw new ApiError(401, 'team_key_missing', 'Esta acción necesita la clave del equipo. Escríbela en «Conectar cuentas».')
+    if (writes && !key) throw new ApiError(401, 'team_key_missing', 'Esta acción necesita la clave del equipo. Escríbela en la pantalla «Conectar cuentas», en «Clave del equipo».')
     if (key) headers['x-claudios-key'] = key
     const res = await fetchImpl(base + path, { ...init, headers })
     if (!res.ok) {
@@ -97,7 +97,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
         /* the body was not JSON: keep the generic message */
       }
       // The API answers 401 both for no key and for a wrong one; we know we sent one, so this one is wrong.
-      if (res.status === 401 && key) message = 'La clave del equipo no es correcta. Revísala en «Conectar cuentas».'
+      if (res.status === 401 && key) message = 'La clave del equipo no es correcta. Revísala en la pantalla «Conectar cuentas», en «Clave del equipo».'
       throw new ApiError(res.status, code, message)
     }
     return (res.status === 204 ? undefined : await res.json()) as T

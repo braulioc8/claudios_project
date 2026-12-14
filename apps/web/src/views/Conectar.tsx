@@ -7,13 +7,15 @@ import { relativeTime } from '../lib/format'
 import { safeRedirectUrl } from '../lib/safeUrl'
 import { Async } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
+import { AwsConnect } from '../ui/AwsConnect'
+import { TeamKeyField } from '../ui/TeamKeyField'
 import { Chip } from '../ui/Badges'
 import { Icon, providerIcon, providerName } from '../ui/Icon'
 
+// AWS has its own card (ui/AwsConnect.tsx): its connection has two steps and does not go through a redirect.
 const HOW: Record<string, { reads: string[]; how: string }> = {
   supabase: { reads: ['Uso y consultas de tu base de datos', 'Errores y logs de tus funciones', 'Conexiones activas'], how: 'Autorizas con tu cuenta de Supabase. Pedimos solo permisos de lectura.' },
   firebase: { reads: ['Lecturas y escrituras de Firestore', 'Inicios de sesión (Auth)', 'Tráfico de Hosting'], how: 'Autorizas con Google. Pedimos solo permisos de lectura.' },
-  aws: { reads: ['Costos del mes', 'Métricas y errores de tus servicios'], how: 'Creas un rol de solo lectura en tu consola de AWS con un clic. No compartes claves.' },
 }
 
 const statusChip = (c: Connection) =>
@@ -45,6 +47,7 @@ export function Conectar() {
     <>
       <PageHead title="Conectar cuentas" subtitle="Elige qué servicios quieres vigilar. Solo leemos datos: no cambiamos nada en tus cuentas." />
       <div className="notice"><Icon name="lock" size={20} /><div><strong>Solo lectura, siempre</strong><p className="muted small">Pedimos permisos de lectura y nunca guardamos tus contraseñas. Puedes desconectar una cuenta cuando quieras.</p></div></div>
+      {api.mode === 'live' && <TeamKeyField />}
       <Async state={state}>
         {(connections) => (
           <>
@@ -65,6 +68,7 @@ export function Conectar() {
             <section aria-labelledby="h-nueva-cuenta">
               <h2 id="h-nueva-cuenta">Conectar una cuenta nueva</h2>
               <ul className="grid grid-2">
+                <AwsConnect onConnected={state.reload} />
                 {CONNECTABLE.map((p) => (
                   <li key={p} className="card connect">
                     <div className="service-top"><span className="service-name"><Icon name={providerIcon(p)} size={24} />{providerName(p)}</span></div>
