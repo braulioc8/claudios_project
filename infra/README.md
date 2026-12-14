@@ -38,6 +38,8 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
 - **Antes de conectar una cuenta a la demo:** sus servicios, métricas, costos del mes y registros (con datos sensibles
   ocultos) quedan a la vista de cualquiera que tenga la URL.
+- El asistente usa Amazon Bedrock y se puede preguntar sin clave. `"CopilotDailyQuestions=<n>"` limita las preguntas por día
+  entre todos (200 si no se indica; 0 lo apaga).
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.
 
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
