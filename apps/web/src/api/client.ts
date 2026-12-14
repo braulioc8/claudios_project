@@ -1,3 +1,4 @@
+import { parseInstant } from '../lib/instant'
 import { teamKey } from '../lib/teamKey'
 import { fixtures } from './fixtures'
 import type {
@@ -62,16 +63,17 @@ const demoAlert = (scenario: Scenario, at: string): AlertEvent => ({
   ...DEMO_ALERT[scenario],
 })
 
+const NOT_CONFIRMED = 'La API respondió, pero no confirmó que el incidente empezara. No esperes una alerta: avisa a quien mantiene la API.'
+
 /**
  * What `POST /simulate` must answer once the incident is under way (`SimulationStarted` in the contract): the scenario
- * we asked for and when it started. Anything else is not a started incident, and the board must not wait for an alert.
+ * we asked for and when it started, as an instant with its zone. Anything else is not a started incident, and the
+ * board must not wait for an alert.
  */
 export function parseSimulationStarted(raw: unknown, requested: Scenario): SimulationStarted {
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<SimulationStarted>
-  if (body.scenario !== requested || typeof body.startedAt !== 'string' || Number.isNaN(Date.parse(body.startedAt))) {
-    throw new ApiError(502, 'bad_response', 'La API respondió, pero no confirmó que el incidente empezara. No esperes una alerta: avisa a quien mantiene la API.')
-  }
-  return { scenario: body.scenario, startedAt: body.startedAt }
+  if (body.scenario !== requested || Number.isNaN(parseInstant(body.startedAt))) throw new ApiError(502, 'bad_response', NOT_CONFIRMED)
+  return { scenario: body.scenario, startedAt: body.startedAt as string }
 }
 
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
@@ -173,7 +175,17 @@ export function createApi(
     registerAwsConnection: (request) => call('/connections/aws', post(request)),
     copilot: (question) => call('/copilot', post({ question })),
     // Only the scenario goes out: which function the incident hits is decided by the API, never by the board.
-    simulate: async (scenario) => parseSimulationStarted(await call('/simulate', post({ scenario })), scenario),
+    simulate: async (scenario) => {
+      let raw: unknown
+      try {
+        raw = await call('/simulate', post({ scenario }))
+      } catch (err) {
+        // A success answer whose body is not JSON (an empty 202) is the API answering, not the network failing.
+        if (err instanceof SyntaxError) throw new ApiError(502, 'bad_response', NOT_CONFIRMED)
+        throw err
+      }
+      return parseSimulationStarted(raw, scenario)
+    },
   }
 }
 

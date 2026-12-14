@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApi } from '../api/client'
 import { fixtures } from '../api/fixtures'
 import type { AlertEvent, AlertRule } from '../api/types'
-import { CLOCK_DRIFT_MS, SCENARIOS, awaitAlert, findNewFiring, rulesFor, type IncidentWatch } from './incident'
+import { CLOCK_DRIFT_MS, SCENARIOS, awaitAlert, findNewFiring, isProbeFunction, rulesFor, type IncidentWatch } from './incident'
 
 const STARTED = '2026-12-13T18:00:00Z'
 const after = (seconds: number) => new Date(Date.parse(STARTED) + seconds * 1000).toISOString()
@@ -42,6 +42,9 @@ describe('findNewFiring', () => {
   it('ignores an alert whose time cannot be read: it cannot be tied to the incident', () => {
     expect(findNewFiring([event('b', { at: 'ayer' })], watch())).toBeUndefined()
   })
+  it('ignores an alert whose time has no zone: it would be read in the browser zone', () => {
+    expect(findNewFiring([event('b', { at: '2026-12-13T18:01:00' })], watch())).toBeUndefined()
+  })
   it('accepts any of several rules that watch the same incident', () => {
     expect(findNewFiring([event('b', { ruleId: 'rule-9' })], watch({ ruleIds: new Set(['rule-1', 'rule-9']) }))?.id).toBe('b')
   })
@@ -64,6 +67,12 @@ describe('rulesFor', () => {
   })
   it('picks a cost rule for cost-spike', () => {
     expect(rulesFor('cost-spike', rules).map((r) => r.id)).toEqual(['rule-cost'])
+  })
+  it('recognises the probe by the name it has deployed (`<stack>-chaos`) and by the fixtures\' name, and no other function', () => {
+    for (const name of ['claudios-chaos', 'claudios-demo-chaos', 'chaos']) expect(isProbeFunction(name)).toBe(true)
+    for (const name of ['claudios-api', 'mi-funcion', 'chaos-tools', 'claudios-chaosx', '']) expect(isProbeFunction(name)).toBe(false)
+    const deployed = lambdaRule('Errors', {}, 'claudios-demo-chaos')
+    expect(rulesFor('lambda-errors', [deployed]).map((r) => r.id)).toEqual(['rule-Errors'])
   })
   it('also takes a rule on the account-wide metric (no function dimension): its total includes the test function', () => {
     const wide = lambdaRule('Errors', { id: 'rule-wide', target: { kind: 'metric', ref: { connectionId: 'c', service: 'AWS/Lambda', metric: 'Errors', stat: 'Sum' } } })

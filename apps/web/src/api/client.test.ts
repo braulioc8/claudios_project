@@ -202,13 +202,26 @@ describe('POST /simulate', () => {
     ['another scenario than the one asked for', { scenario: 'cost-spike', startedAt: started.startedAt }],
     ['no start time', { scenario: 'lambda-errors' }],
     ['a start time that is not a date', { scenario: 'lambda-errors', startedAt: 'ayer' }],
+    ['a start time without a zone', { scenario: 'lambda-errors', startedAt: '2026-12-13T18:00:00' }],
   ])('%s is an error, not a started incident', async (_name, body) => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status: body === undefined ? 204 : 200 }))
     const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ code: 'bad_response' })
   })
-  it.each([[400, 'invalid_request'], [429, 'cooldown'], [501, 'not_implemented']])('a refusal (%i) keeps the API message', async (status, code) => {
+  it('a 202 with an empty body is the API answering without confirming the incident, not a network failure', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 202 }))
+    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ code: 'bad_response' })
+    expect(err.message).not.toContain('conexión')
+  })
+  it('a network failure still reaches the caller as it is', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors')).rejects.toBeInstanceOf(TypeError)
+  })
+  // The codes PR #53 documents for the route: 400 invalid scenario (cost-spike included), 429 cooldown, 502 partial run, 503 not configured.
+  it.each([[400, 'invalid_request'], [429, 'cooldown'], [501, 'not_implemented'], [502, 'partial'], [503, 'not_configured']])('a refusal (%i) keeps the API message', async (status, code) => {
     const body = { code, message: `Mensaje de la API para ${status}.` }
     const err = await createApi('https://api.example.test', answer(body, status), () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
     expect(err).toMatchObject({ status, code, message: body.message })

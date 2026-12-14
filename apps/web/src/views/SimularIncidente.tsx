@@ -15,7 +15,7 @@ type Phase =
   | { name: 'waiting'; startedAt: string }
   | { name: 'fired'; event: AlertEvent }
   | { name: 'late'; startedAt: string }
-  | { name: 'error'; message: string }
+  | { name: 'error'; message: string; resumable?: boolean }   // resumable: the incident did start, only watching failed
 
 /** The API's own message when it sent one; a plain one when the request never got an answer (network, CORS). */
 const errorText = (err: unknown) =>
@@ -56,7 +56,8 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
         setPhase({ name: 'late', startedAt: incident.startedAt })
       }
     } catch (err) {
-      if (!ctl.signal.aborted) setPhase({ name: 'error', message: errorText(err) })
+      // The incident already started: pressing "Simular" again would start another one, so offer to keep watching.
+      if (!ctl.signal.aborted) setPhase({ name: 'error', message: errorText(err), resumable: true })
     }
   }
 
@@ -68,7 +69,7 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
       if (ctl.signal.aborted) return
       const ruleIds = new Set(rulesFor(scenario, rules).flatMap((r) => (r.id ? [r.id] : [])))
       if (ruleIds.size === 0) {
-        // Nothing would catch the incident, and the simulator keeps a cooldown: do not spend it on an incident nobody watches.
+        // Nothing would catch the incident, and the simulator holds a cooldown after each one (PR #53): do not spend it on an incident nobody watches.
         setPhase({ name: 'norule', watching: SCENARIOS.find((s) => s.id === scenario)?.rule ?? '' })
         return
       }
@@ -127,7 +128,7 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
           </div>
         )}
         {phase.name === 'norule' && (
-          <p className="field-error"><Icon name="alert-triangle" size={14} /> Todavía no hay una regla de alerta activa sobre {phase.watching}, así que la alerta no saltaría y no iniciamos el incidente. Crea la regla aquí abajo, en «Nueva regla», y vuelve a intentarlo.</p>
+          <p className="field-error"><Icon name="alert-triangle" size={14} /> Todavía no hay una regla de alerta activa sobre {phase.watching}, así que la alerta no saltaría y no iniciamos el incidente. Crea la regla en «Nueva regla», en esta misma pantalla, y vuelve a intentarlo.</p>
         )}
         {phase.name === 'late' && (
           <div className="stack">
@@ -137,7 +138,19 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
             </button>
           </div>
         )}
-        {phase.name === 'error' && <p className="field-error"><Icon name="alert-triangle" size={14} /> {phase.message}</p>}
+        {phase.name === 'error' && (
+          <div className="stack">
+            <p className="field-error"><Icon name="alert-triangle" size={14} /> {phase.message}</p>
+            {phase.resumable && (
+              <>
+                <p className="muted small">El incidente ya empezó; no lo repitas. Cuando vuelva la conexión puedes seguir vigilando su alerta.</p>
+                <button className="btn btn-secondary" type="button" onClick={() => watching.current && watch(watching.current, begin())}>
+                  <Icon name="refresh" size={16} /> Volver a revisar
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </section>
   )

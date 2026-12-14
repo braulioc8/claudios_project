@@ -1,5 +1,6 @@
 import type { Api } from '../api/client'
 import type { AlertEvent, AlertRule, Scenario } from '../api/types'
+import { parseInstant } from './instant'
 
 /** The incidents the contract can start (`SimulationRequest.scenario`), in plain words. */
 export const SCENARIOS: { id: Scenario; label: string; hint: string; rule: string }[] = [
@@ -9,10 +10,11 @@ export const SCENARIOS: { id: Scenario; label: string; hint: string; rule: strin
 ]
 
 /**
- * The function the simulator provokes (`backend/functions/chaos`). The board only uses the name to recognise the rule
- * that watches it; the name is never sent to the API, which is the one that decides where an incident lands.
+ * The simulator provokes a function of its own, named `<stack>-chaos` when deployed (`claudios-demo-chaos`; PR #53's
+ * README) and `claudios-chaos` in the contract fixtures. The board only uses the name to recognise the rule that watches
+ * it; it is never sent to the API, which is the one that decides where an incident lands.
  */
-export const CHAOS_FUNCTION = 'claudios-chaos'
+export const isProbeFunction = (name: string): boolean => /(^|-)chaos$/.test(name)
 
 /**
  * The enabled rules whose alert can come from `scenario`. The contract gives an incident no run id, so the rule is how the
@@ -28,7 +30,7 @@ export function rulesFor(scenario: Scenario, rules: AlertRule[]): AlertRule[] {
     // watches the test function (its total includes it), so only a rule on ANOTHER function is left out.
     const fn = target.ref.dimensions?.FunctionName
     return wanted !== undefined && target.ref.service === 'AWS/Lambda' && target.ref.metric === wanted
-      && (fn === undefined || fn === CHAOS_FUNCTION)
+      && (fn === undefined || isProbeFunction(fn))
   })
 }
 
@@ -47,9 +49,9 @@ export const CLOCK_DRIFT_MS = 60_000
 
 /** The first alert that is firing, is new, belongs to a rule watching this incident and is not older than it. */
 export function findNewFiring(events: AlertEvent[], watch: IncidentWatch): AlertEvent | undefined {
-  const since = Date.parse(watch.startedAt) - CLOCK_DRIFT_MS
+  const since = parseInstant(watch.startedAt) - CLOCK_DRIFT_MS
   return events.find((e) =>
-    e.state === 'firing' && !watch.known.has(e.id) && watch.ruleIds.has(e.ruleId) && Date.parse(e.at) >= since)
+    e.state === 'firing' && !watch.known.has(e.id) && watch.ruleIds.has(e.ruleId) && parseInstant(e.at) >= since)
 }
 
 export interface WaitOptions {
