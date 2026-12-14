@@ -32,6 +32,17 @@ class Metrics:
         return self.series, "end"
 
 
+class Costs:
+    def __init__(self):
+        self.items = fixture("costs.json")
+        self.fail = False
+
+    def query(self, snapshot, *, at):
+        if self.fail:
+            raise RuntimeError("cost provider unavailable")
+        return self.items
+
+
 class Store:
     def __init__(self):
         self.states = {}
@@ -78,7 +89,7 @@ class IntegrationTests(unittest.TestCase):
         self.metrics.series[0]["points"] = []
         self.run_cycle("2026-12-12T18:01:00Z")
         self.assertEqual(self.store.read_state("workspace-a", "rule-1", "demo").state, "firing")
-        self.metrics.series[0]["points"] = [{"t": "2026-12-12T18:01:00Z", "v": 0}]
+        self.metrics.series[0]["points"] = [{"t": "2026-12-12T17:59:00Z", "v": 0}]
         self.run_cycle("2026-12-12T18:01:00Z")
         self.assertEqual([e["state"] for e in self.store.outbox], ["firing", "resolved"])
 
@@ -140,12 +151,35 @@ class IntegrationTests(unittest.TestCase):
         self.run_cycle("2026-12-12T18:01:00Z")
         self.assertEqual([event["state"] for event in self.store.outbox], ["firing", "firing"])
 
+    def test_rule_revision_change_at_same_logical_time_is_not_skipped(self):
+        self.run_cycle()
+        original = self.rules.items[0]
+        self.rules.items[0] = RuleSnapshot(original.rule, "v2", original.scope)
+        self.run_cycle(AT)
+        self.assertEqual([event["state"] for event in self.store.outbox], ["firing", "firing"])
+        self.assertEqual(self.store.read_state("workspace-a", "rule-1", "demo").rule_revision, "v2")
+
     def test_scope_separates_events(self):
         second = RuleSnapshot(copy.deepcopy(self.rules.items[0].rule), "v1", "workspace-b")
         self.rules.items.append(second)
         self.run_cycle()
         self.assertEqual(len(self.store.outbox), 2)
         self.assertNotEqual(self.store.outbox[0]["id"], self.store.outbox[1]["id"])
+
+    def test_month_to_date_costs_create_one_transition_with_usd_message(self):
+        rule = copy.deepcopy(self.rules.items[1].rule)
+        rule["threshold"]["value"] = 2
+        self.rules.items = [RuleSnapshot(rule, "v1", "workspace-a")]
+        costs = Costs()
+        results = run_evaluation(self.rules, self.metrics, self.store, self.reporter,
+                                 at=AT, cost_source=costs)
+        self.assertEqual(results[0]["status"], "firing")
+        self.assertEqual(results[0]["provenance"]["origin"], "demo")
+        self.assertEqual(len(self.store.outbox), 1)
+        self.assertIn("2.47 USD", self.store.outbox[0]["message"])
+        run_evaluation(self.rules, self.metrics, self.store, self.reporter,
+                       at=AT, cost_source=costs)
+        self.assertEqual(len(self.store.outbox), 1)
 
 
 if __name__ == "__main__":

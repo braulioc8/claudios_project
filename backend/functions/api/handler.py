@@ -13,16 +13,28 @@ from botocore.config import Config
 from backend.connectors import firebase, supabase
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import DynamoDBCostCache
+from backend.functions.chaos.simulator import DynamoSimulationCooldown, start_simulation
 from backend.functions.copilot.assistant import Assistant, DailyQuota
 
 from .accounts import Accounts
-from .app import App
 from .aws import AwsAccounts
 from .connections import DynamoConnectionStore
+from .app import App
 from .oauth import Http, OAuthAccounts
 from .store import DynamoStore
 
 log = logging.getLogger(__name__)
+
+
+def _lambda_invoke_config(scenario: str):
+    """Bound probe calls to the API budget and never retry an ambiguous invoke."""
+    read_timeout = 8 if scenario == "lambda-latency" else 2.25
+    return Config(connect_timeout=1, read_timeout=read_timeout, retries={"total_max_attempts": 1})
+
+
+def _simulation_dynamo_config():
+    """Keep the cooldown claim inside the public API's response budget."""
+    return Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1})
 
 
 def _aws_client_config(service: str = "default") -> Config:
@@ -68,6 +80,28 @@ def _app(base_url: str) -> App:
             providers[name] = OAuthAccounts(
                 name, workspace=workspace, base_url=base_url, http=Http(), secrets=boto3.client("secretsmanager"),
                 states=connector.DynamoDBOAuthStateStore(dynamo, cache), **settings)
+    probe_function_arn = os.environ.get("PROBE_FUNCTION_ARN", "")
+    simulator = None
+    if probe_function_arn:
+        lambda_clients: dict[str, Any] = {}
+        simulation_dynamo = boto3.client("dynamodb", config=_simulation_dynamo_config())
+        cooldown = DynamoSimulationCooldown(simulation_dynamo, table, workspace)
+
+        def simulate(scenario: str, caller_function_arn: str | None) -> dict[str, str]:
+            lambda_client = lambda_clients.get(scenario)
+            if lambda_client is None:
+                lambda_client = boto3.client("lambda", region_name=os.environ["AWS_REGION"],
+                                             config=_lambda_invoke_config(scenario))
+                lambda_clients[scenario] = lambda_client
+            return start_simulation(
+                scenario,
+                lambda_client=lambda_client,
+                probe_function_arn=probe_function_arn,
+                caller_function_arn=caller_function_arn,
+                cooldown=cooldown,
+            )
+
+        simulator = simulate
     # One attempt and a short wait: the person is waiting, and API Gateway gives up at 30 s.
     questions = int(os.environ["COPILOT_DAILY_QUESTIONS"])
     if questions:
@@ -77,7 +111,9 @@ def _app(base_url: str) -> App:
     else:
         copilot = None
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
-               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), copilot=copilot)
+               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""),
+               alert_email=os.environ.get("ALERT_EMAIL", ""), copilot=copilot, simulator=simulator,
+               public_aws_connection_id=os.environ.get("PUBLIC_AWS_CONNECTION_ID", ""))
 
 
 def respond(app: App, event: dict[str, Any], context: Any | None = None) -> dict[str, Any]:

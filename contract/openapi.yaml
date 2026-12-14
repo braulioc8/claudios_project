@@ -6,22 +6,27 @@ info:
     The single data format between the backend and the dashboard. Every provider (AWS, Supabase, Firebase)
     is normalized to these shapes. Change it only through a small PR that the whole team sees.
     Every value that comes from a provider carries `provenance`: whether it is real, estimated or demo data,
-    and when it was fetched.
+    and when it was fetched. Anonymous reads expose only the configured `PublicAwsConnectionId`; reads for other
+    connections or metric dimensions redacted for privacy require the optional `x-claudios-key` header.
 servers:
   - url: http://localhost:3001
     description: local mock (fixtures)
 paths:
   /connections:
     get:
-      summary: Accounts connected to the workspace
+      summary: Public AWS demo connection, or all workspace connections with the team key
+      parameters: [{ $ref: "#/components/parameters/TeamKeyHeader" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Connection" } } } } }
   /connections/{provider}/start:
     post:
       summary: Start connecting a provider. AWS returns a CloudFormation quick-create link; Supabase and Firebase return an OAuth URL.
-      parameters: [{ $ref: "#/components/parameters/Provider" }]
+      parameters:
+        - { $ref: "#/components/parameters/Provider" }
+        - { $ref: "#/components/parameters/RequiredTeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectStart" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /connections/{provider}/callback:
     get:
       summary: OAuth callback (Supabase, Firebase). Exchanges the code, stores the tokens encrypted, redirects to the dashboard.
@@ -34,122 +39,180 @@ paths:
   /connections/aws:
     post:
       summary: Register an AWS account after its read-only role stack was created
+      parameters: [{ $ref: "#/components/parameters/RequiredTeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/AwsConnectionRequest" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Connection" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /connections/{connectionId}:
     delete:
       summary: Disconnect an account
-      parameters: [{ $ref: "#/components/parameters/ConnectionId" }]
+      parameters:
+        - { $ref: "#/components/parameters/ConnectionId" }
+        - { $ref: "#/components/parameters/RequiredTeamKeyHeader" }
       responses:
         "204": { description: Removed }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /services:
     get:
-      summary: Services discovered in the connected accounts (only what is actually in use)
+      summary: Services discovered in the public AWS connection or all connections with the team key
       parameters:
         - { name: connectionId, in: query, required: false, schema: { type: string } }
+        - { $ref: "#/components/parameters/TeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Service" } } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /services/{serviceId}/metrics:
     get:
-      summary: Metrics available for one service; curated ones first
-      parameters: [{ name: serviceId, in: path, required: true, schema: { type: string } }]
+      summary: Metrics available for one service; private connection metrics require the team key
+      parameters:
+        - { name: serviceId, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/TeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MetricDescriptor" } } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
+        "404": { description: Unknown service id }
   /metrics/query:
     post:
-      summary: Time series for one or more metrics
+      summary: Time series for public AWS metrics; private or sensitive dimensions require the team key
+      parameters: [{ $ref: "#/components/parameters/TeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/MetricQuery" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Series" } } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /costs:
     get:
-      summary: Costs per service in USD
+      summary: AWS costs per service in USD; private connections and past periods require the team key
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: connectionId, in: query, required: false, schema: { type: string } }
+        - { $ref: "#/components/parameters/TeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CostItem" } } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /logs:
     get:
-      summary: Recent log entries, secrets and personal data redacted
+      summary: Recent log entries for public AWS; private connections require the team key; secrets and personal data are redacted
       parameters:
         - { name: connectionId, in: query, required: false, schema: { type: string } }
-        - { name: service, in: query, required: false, schema: { type: string } }
+        - name: service
+          in: query
+          required: false
+          description: Anonymous filtered reads require a configured public AWS connection and an AWS service prefix.
+          schema: { type: string }
         - { name: level, in: query, required: false, schema: { $ref: "#/components/schemas/LogLevel" } }
         - { name: limit, in: query, required: false, schema: { type: integer, default: 50, maximum: 500 } }
+        - { $ref: "#/components/parameters/TeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LogEntry" } } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /dashboard:
     get:
       summary: The workspace's pinned widgets
+      parameters: [{ $ref: "#/components/parameters/TeamKeyHeader" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
     put:
       summary: Save the pinned widgets
+      parameters: [{ $ref: "#/components/parameters/RequiredTeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /alert-rules:
     get:
       summary: Alert rules
+      parameters: [{ $ref: "#/components/parameters/TeamKeyHeader" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AlertRule" } } } } }
     post:
       summary: Create an alert rule (the id is assigned by the server)
+      parameters: [{ $ref: "#/components/parameters/RequiredTeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /alert-rules/{ruleId}:
     put:
       summary: Update an alert rule
-      parameters: [{ name: ruleId, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/RequiredTeamKeyHeader" }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AlertRule" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
     delete:
       summary: Delete an alert rule
-      parameters: [{ name: ruleId, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/RequiredTeamKeyHeader" }
       responses:
         "204": { description: Removed }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
   /alerts:
     get:
       summary: Alert events, newest first
       parameters:
         - { name: state, in: query, required: false, schema: { type: string, enum: [firing, resolved] } }
+        - { $ref: "#/components/parameters/TeamKeyHeader" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AlertEvent" } } } } }
   /simulate:
     post:
       summary: Start a real, small incident in our own demo account (for the live demo)
+      parameters: [{ $ref: "#/components/parameters/RequiredTeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/SimulationRequest" } } }
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationStarted" } } } }
+        "400": { description: Invalid or unsupported scenario, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Team key required, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Simulation cooldown is active, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Simulator failed or may have had partial effects, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Simulator is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /copilot:
     post:
       summary: Ask the AI assistant about the workspace (it answers from this API's own data)
+      parameters: [{ $ref: "#/components/parameters/TeamKeyHeader" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CopilotQuestion" } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CopilotAnswer" } } } }
+        "401": { $ref: "#/components/responses/TeamKeyRequired" }
 components:
   parameters:
     Provider: { name: provider, in: path, required: true, schema: { $ref: "#/components/schemas/Provider" } }
     ConnectionId: { name: connectionId, in: path, required: true, schema: { type: string } }
+    TeamKeyHeader:
+      name: x-claudios-key
+      in: header
+      required: false
+      description: Optional team key for private provider reads.
+      schema: { type: string }
+    RequiredTeamKeyHeader:
+      name: x-claudios-key
+      in: header
+      required: true
+      description: Team key required for this operation.
+      schema: { type: string }
+  responses:
+    TeamKeyRequired:
+      description: This operation requires the team key for private data or writes.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
     Provider:
       type: string
@@ -296,7 +359,7 @@ components:
       properties:
         op: { type: string, enum: [gt, lt] }
         value: { type: number }
-        windowMinutes: { type: integer, minimum: 1 }
+        windowMinutes: { type: integer, minimum: 1, maximum: 1500 }
     AlertTarget:
       oneOf:
         - type: object
@@ -308,17 +371,22 @@ components:
           required: [kind, scope]
           properties:
             kind: { const: cost }
-            scope: { type: string, enum: [month-to-date, forecast-month] }
+            scope: { type: string, enum: [month-to-date] }
             connectionId: { type: string, description: Omit for the whole workspace }
     AlertRule:
       type: object
       required: [name, target, threshold, notify, enabled]
       properties:
         id: { type: string }
-        name: { type: string }
+        name: { type: string, maxLength: 100 }
         target: { $ref: "#/components/schemas/AlertTarget" }
         threshold: { $ref: "#/components/schemas/Threshold" }
-        notify: { type: array, items: { type: string, format: email } }
+        notify:
+          type: array
+          description: Empty disables email for this rule. When set, the single recipient must match the stack's configured AlertEmail and confirm the SNS subscription.
+          maxItems: 1
+          uniqueItems: true
+          items: { type: string, format: email }
         enabled: { type: boolean }
     AlertEvent:
       type: object
@@ -331,6 +399,7 @@ components:
         threshold: { type: number }
         at: { type: string, format: date-time }
         message: { type: string, description: "Plain language: what happened, where, and what to check" }
+        notificationStatus: { type: string, enum: [pending, sent, failed, suppressed, unknown], description: Delivery state for the email notification; unknown means a legacy event predates tracking. }
     SimulationRequest:
       type: object
       required: [scenario]
@@ -359,3 +428,7 @@ components:
       properties:
         code: { type: string }
         message: { type: string }
+        accepted: { type: integer, minimum: 0, description: Number of controlled probe invocations accepted before a partial failure. }
+        attempted: { type: integer, minimum: 0, description: Number of controlled probe invocations attempted before failure. }
+        partial: { type: boolean, description: Whether the simulator may already have produced observable effects. }
+        reason: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$", description: Safe diagnostic code for a simulator failure; never a raw provider message. }

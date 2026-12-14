@@ -60,7 +60,7 @@ def test_lambda_matches_contract_fixture_fields() -> None:
     descriptors = get_curated_descriptors(
         "conn-aws-1",
         "AWS/Lambda",
-        dimensions={"FunctionName": "claudios-chaos"},
+        dimensions=fixture[0]["ref"]["dimensions"],
         region="us-east-2",
     )
 

@@ -17,6 +17,11 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
+Las lecturas anónimas exponen únicamente la conexión AWS configurada con `PublicAwsConnectionId`. Si el parámetro queda
+vacío, no muestran conexiones reales. Pedir expresamente una conexión privada devuelve `401`. Las lecturas de Supabase y
+Firebase requieren la clave del equipo hasta que haya autenticación de usuario; el tablero público no adjunta esa clave
+a las consultas de lectura.
+
 ## Registros de AWS (#33)
 
 `backend.connectors.aws.logs.logs(connection, *, client_factory, service=None,
@@ -123,38 +128,43 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
 ```
-
-## Evaluador de alertas (avance)
+## Runtime de alertas (#31)
 
 Desde la raíz, ejecuta `python -m unittest discover -s backend/functions/alerts/tests -v`.
-La función pura `evaluate_rules` recibe reglas, series, hora y si cada marca de tiempo representa el
-inicio o el fin de su período. Solo evalúa períodos completos de la misma duración que la ventana;
-reporta datos ausentes, ambiguos o inválidos y objetivos de costo como no disponibles. Su resultado
-incluye la procedencia de la serie. Genera eventos al entrar en alerta o recuperarse, sin repetirlos mientras el estado no cambie.
-La integración debe conservar el estado por regla y origen, usar la misma hora lógica en los
-reintentos y guardar estado y eventos de forma atómica. El envío requiere reintentos recuperables;
-todavía no hay almacenamiento ni notificaciones. La entrada numérica usa tipos JSON (`int` o
-`float`); los valores `Decimal` deben convertirse explícitamente en el adaptador.
+`evaluate_rules` acepta únicamente períodos de métricas completos y conserva la procedencia. La
+evaluación de costos mensuales suma los `CostItem` del mes en curso, exige `fetchedAt` de no más de
+24 horas y combina la procedencia con la categoría menos confiable. Los pronósticos y costos ausentes
+quedan como `unavailable`; nunca producen una recuperación falsa.
 
-## Preparación de integración de alertas
+`integration.py` compara revisiones de regla y estado. `dynamo.py` guarda estado, `AlertEvent` y
+outbox dentro de una sola transacción de DynamoDB. `notifications.py` reclama avisos con lease,
+requiere que las suscripciones de correo confirmadas coincidan exactamente con `notify` y suprime
+eventos de procedencia `demo`. Los reintentos esperan 1, 2, 4… minutos, con máximo de una hora; el
+lease dura dos minutos. La entrega es al menos una vez: si SNS acepta el mensaje y falla el registro
+de confirmación, el correo puede duplicarse.
 
-`backend/functions/alerts/integration.py` coordina una evaluación con interfaces para leer reglas,
-consultar métricas, guardar resultados e informar cada evaluación. Cada regla lleva un ámbito y una revisión; el almacenamiento
-separa los estados por ámbito, regla y origen. La operación de guardado debe comprobar las revisiones
-de regla y estado, guardar el nuevo estado y los eventos, y registrar los avisos pendientes en una
-misma transacción. Un conflicto o error debe propagarse para reintento con la misma hora lógica.
+`infra/template.yaml` incluye un schedule de un minuto, detrás del parámetro
+`EnableAlertEvaluation` (por defecto `false`). El runtime reutiliza `Accounts` de la API, incluidos el
+almacén DynamoDB, OAuth y `AssumeRole`, y consulta únicamente la conexión indicada por la regla. AWS
+devuelve períodos completos de CloudWatch y Firebase usa los intervalos de Cloud Monitoring; las
+capturas puntuales actuales de Supabase no se consideran una ventana completa y esas reglas quedan no
+disponibles. Los costos `month-to-date` consultan las cuentas seleccionadas; costos vacíos y pronósticos
+no resuelven alertas.
 
-Las interfaces aún necesitan adaptadores reales de #10 y #12, un ejecutor programado y un proceso
-que envíe los avisos pendientes. Los errores y resultados no evaluables deben hacerse visibles en esa
-integración. Una confirmación de SNS perdida puede producir un correo duplicado al reintentar; no se
-garantiza entrega exactamente una vez. No hay configuración SAM ni llamadas AWS en esta preparación.
+Cada transición, estado y aviso pendiente se guarda en una transacción. El despachador verifica que las
+suscripciones de correo estén confirmadas y coincidan exactamente con `notify`, aplica reintentos con
+backoff y suprime datos `demo`. La entrega es al menos una vez; si SNS acepta el mensaje y falla el
+registro de confirmación, el correo puede duplicarse. Los fallos de despacho provocan una invocación
+fallida visible en CloudWatch, no un resultado exitoso falso. Un `AlertEvent` persistido reemplaza las
+fixtures en `GET /alerts`; cuando hay cuentas conectadas no se mezclan ejemplos.
 
-El adaptador de métricas debe comprobar que la conexión pertenece al ámbito de la regla antes de
-consultarla. Una revisión nueva de una regla inicia una condición nueva; una evaluación no disponible
-no resuelve una alerta anterior. El adaptador de observabilidad debe registrar los resultados no
-evaluables y los errores sin incluir secretos. Un reintento puede consultar de nuevo al proveedor antes
-de detectar un resultado previamente guardado.
-
+El evaluador comparte el rol IAM de la API porque los roles conectados confían en ese principal; la
+política concede las acciones DynamoDB de las transacciones y publica/lista suscripciones solo en el
+tema SNS de la pila. Activa el schedule únicamente después de validar una cuenta conectada y confirmar
+la suscripción de correo. La integración se desplegó y probó en la pila de demo AWS el 14 de diciembre
+de 2026: una simulación produjo una transición `firing` y otra `resolved`, y SNS envió ambos avisos.
+El usuario confirmó la recepción de los dos correos. Esta comprobación cubre AWS; Supabase y Firebase
+requieren configurar y autorizar sus proyectos antes de validar sus conectores en una pila real.
 ## Costos AWS (Cost Explorer + caché TTL)
 
 `connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
@@ -170,15 +180,18 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 
 Sirve las rutas de `contract/openapi.yaml`:
 
-- **Sin cuentas conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
+- **Sin cuentas conectadas,** las lecturas salen de `contract/fixtures/` (sello `demo`), salvo que se filtre `/logs` por
+  `service`: en producción ese filtro devuelve `401` si no hay una conexión AWS pública configurada, para no revelar si
+  hay proveedores privados conectados. En modo demo local (sin adaptador `Accounts`) se mantienen los fixtures.
 - **Con al menos una,** todo es real y los ejemplos desaparecen: nunca se mezclan. `accounts.py` reparte cada lectura
   entre `aws.py` y `oauth.py` (Supabase y Firebase), que llaman a los conectores.
 - **Si una cuenta falla,** `/services` y `/logs` muestran las demás y `GET /connections` la marca con `status: error` y
-  el motivo. Si fallan todas, la ruta responde 502. `/costs` falla entera, para no mostrar un total incompleto. `GET /alerts` queda vacía hasta el evaluador (#31) si hay cuentas conectadas.
+  el motivo. Si fallan todas, la ruta responde 502. `/costs` falla entera, para no mostrar un total incompleto. `GET /alerts` devuelve eventos persistidos del evaluador (#31) y no mezcla fixtures cuando hay cuentas conectadas.
 - **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
   nunca salen por la API.
 - **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
-- **Responde 501** hasta que exista: simular incidentes.
+- **Simulación (`POST /simulate`):** requiere `x-claudios-key`, invoca el probe `${AWS::StackName}-chaos` de la pila con enfriamiento de cinco minutos; `cost-spike` queda rechazado.
+- **Asistente (`POST /copilot`):** consulta datos de solo lectura del tablero con Bedrock y límite diario configurable.
 
 Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
 el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.

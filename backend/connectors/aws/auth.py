@@ -16,8 +16,7 @@ _ROLE_ARN = re.compile(r"^arn:(aws):iam::([0-9]{12}):role/[A-Za-z0-9+=,.@_/-]+$"
 _PRINCIPAL_ARN = re.compile(r"^arn:(aws):iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$")
 _READ_ACTIONS = (
     "cloudwatch:ListMetrics", "cloudwatch:GetMetricData", "cloudwatch:DescribeAlarms",
-    "logs:DescribeLogGroups", "logs:FilterLogEvents",
-    "ce:GetCostAndUsage",
+    "logs:DescribeLogGroups", "logs:FilterLogEvents", "ce:GetCostAndUsage",
 )
 _SESSION_POLICY = json.dumps({"Version": "2012-10-17", "Statement": [
     {"Effect": "Allow", "Action": _READ_ACTIONS, "Resource": "*"},
