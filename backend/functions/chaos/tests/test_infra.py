@@ -68,7 +68,10 @@ class SimulatorInfrastructureTest(unittest.TestCase):
                          "lambda.amazonaws.com")
         probe_statement = probe_role["Policies"][0]["PolicyDocument"]["Statement"][0]
         self.assertEqual(set(probe_statement["Action"]), {"logs:CreateLogStream", "logs:PutLogEvents"})
-        self.assertEqual(probe_statement["Resource"], {"!Sub": "${ChaosProbeLogGroup.Arn}:log-stream:*"})
+        self.assertEqual(
+            probe_statement["Resource"],
+            {"!Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-chaos:log-stream:*"},
+        )
 
         log_group = self.resources["ChaosProbeLogGroup"]["Properties"]
         self.assertEqual(log_group["LogGroupName"], {"!Sub": "/aws/lambda/${AWS::StackName}-chaos"})

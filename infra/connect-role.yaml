@@ -37,14 +37,9 @@ Resources:
                   - cloudwatch:ListMetrics
                   - cloudwatch:GetMetricData
                   - cloudwatch:DescribeAlarms
-                  - cloudwatch:DescribeAlarmsForMetric
                   - logs:DescribeLogGroups
                   - logs:FilterLogEvents
-                  - logs:StartQuery
-                  - logs:GetQueryResults
                   - ce:GetCostAndUsage
-                  - ce:GetCostForecast
-                  - iam:ListAccountAliases
                 Resource: '*'
 Outputs:
   RoleArn:

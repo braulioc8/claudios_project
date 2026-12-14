@@ -77,7 +77,6 @@ Globals:
   Function:
     Runtime: python3.12
     Architectures: [arm64]
-    CodeUri: build/backend/
     MemorySize: 512
     Timeout: 25
 
@@ -98,6 +97,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-api'
+      CodeUri: build/backend/
       Handler: backend.functions.api.handler.handler
       Timeout: 29   # the assistant is the slowest route; API Gateway gives up at 30
       LoggingConfig:
@@ -224,6 +224,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub '${AWS::StackName}-chaos'
+      CodeUri: build/backend/
       Handler: backend.functions.chaos.simulator.probe_handler
       Role: !GetAtt ChaosProbeRole.Arn
       Timeout: 10
@@ -247,7 +248,7 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !Sub '${ChaosProbeLogGroup.Arn}:log-stream:*'
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-chaos:log-stream:*'
 
   ChaosProbeLogGroup:
     Type: AWS::Logs::LogGroup
@@ -266,6 +267,7 @@ Resources:
     Condition: EnableAlertEvaluationSchedule
     Properties:
       FunctionName: !Sub '${AWS::StackName}-alert-evaluator'
+      CodeUri: build/backend/
       Handler: backend.functions.alerts.handler.handler
       Timeout: 45
       Role: !GetAtt ApiFunctionRole.Arn   # connected roles in the account trust this API principal
