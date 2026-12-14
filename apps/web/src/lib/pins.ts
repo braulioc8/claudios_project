@@ -30,14 +30,46 @@ export function unpinMetric(d: Dashboard, ref: MetricRef): Dashboard {
   return { ...d, widgets }
 }
 
+/** What the person asked for by clicking: decided once, from what they see, so a later read cannot turn it around. */
+export type PinAction = 'pin' | 'unpin'
+export const pinAction = (shown: Dashboard, ref: MetricRef): PinAction => (isPinned(shown, ref) ? 'unpin' : 'pin')
+
+/** The two routes the save needs. The contract has no "add one widget": only read the list and replace it. */
+export interface PinSource {
+  dashboard(): Promise<Dashboard>
+  saveDashboard(dashboard: Dashboard): Promise<Dashboard>
+}
+
+export interface PinResult {
+  /** The list as the API holds it after this click. */
+  dashboard: Dashboard
+  /** The list the API held was not the one the page was showing: someone else changed it, and that change was kept. */
+  changedElsewhere: boolean
+}
+
+/** Which widgets a list has and which metrics they hold: enough to tell if two lists are the same. */
+const signature = (d: Dashboard): string =>
+  JSON.stringify(d.widgets.map((w) => [w.id, w.kind, (w.refs ?? []).map(refKey)]))
+
 /**
- * Pins or unpins `metric` and saves the whole list with `save` (the contract only has "replace the dashboard").
- * Resolves with what the API answered; rejects if the save fails, and never touches `dashboard`.
+ * Pins or unpins `metric`. Every save replaces the whole list, so saving what the page loaded minutes ago would erase
+ * what another tab or person changed since. This reads the list again right before writing and applies only what the
+ * person asked for on top of it. Asking for something already true in the latest list (pinning what another tab
+ * pinned) saves nothing.
+ *
+ * It narrows the window to the moment between that read and the write, but cannot close it: that needs the API to
+ * refuse a write made over a stale version, which the contract does not offer.
+ * Rejects if the read or the save fails, and never touches `shown`.
  */
-export function togglePin(
-  save: (d: Dashboard) => Promise<Dashboard>,
-  dashboard: Dashboard,
+export async function togglePin(
+  source: PinSource,
+  shown: Dashboard,
   metric: { ref: MetricRef; title: string },
-): Promise<Dashboard> {
-  return save(isPinned(dashboard, metric.ref) ? unpinMetric(dashboard, metric.ref) : pinMetric(dashboard, metric))
+): Promise<PinResult> {
+  const action = pinAction(shown, metric.ref)
+  const latest = await source.dashboard()
+  const changedElsewhere = signature(shown) !== signature(latest)
+  if (isPinned(latest, metric.ref) === (action === 'pin')) return { dashboard: latest, changedElsewhere }
+  const next = action === 'pin' ? pinMetric(latest, metric) : unpinMetric(latest, metric.ref)
+  return { dashboard: await source.saveDashboard(next), changedElsewhere }
 }

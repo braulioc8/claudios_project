@@ -58,6 +58,7 @@ function MetricCards({ serviceName, metrics, series, dashboard }: { serviceName:
   return (
     <>
       {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
+      {pins.notice && <p className="muted small" role="status"><Icon name="info-circle" size={14} /> {pins.notice}</p>}
       {!pins.dashboard && <p className="muted small">No pudimos leer tu tablero, así que por ahora no se pueden fijar métricas. Vuelve a abrir la página para reintentar.</p>}
       <div className="metrics">
         {metrics.map((m) => {

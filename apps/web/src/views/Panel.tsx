@@ -158,6 +158,7 @@ function Fijadas({ dashboard, series, seriesFailed }: { dashboard: Dashboard; se
       </div>
       {demo && <p className="muted small">Modo demostración: lo que fijes o quites se guarda solo mientras tengas la página abierta.</p>}
       {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
+      {pins.notice && <p className="muted small" role="status"><Icon name="info-circle" size={14} /> {pins.notice}</p>}
       {items.length === 0 ? (
         <Empty>Aún no fijas ninguna métrica. Abre un servicio y pulsa «Fijar en mi tablero» en la que quieras ver aquí.</Empty>
       ) : (
