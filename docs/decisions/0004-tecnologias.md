@@ -7,8 +7,8 @@
 **Decisión.**
 - Tablero: React + TypeScript con Vite, publicado en AWS Amplify Hosting.
 - Backend: Python 3.12 con boto3 en AWS Lambda, detrás de API Gateway (HTTP API).
-- Datos: DynamoDB. Secretos: Secrets Manager. Correos: SNS. Tareas periódicas: EventBridge Scheduler. IA: Bedrock.
-  Login: Cognito.
+- Datos: DynamoDB. Secretos: Secrets Manager. Correos: SNS. Tareas periódicas: EventBridge. IA: Bedrock.
+  Escritura en v0.1.0: clave compartida (`x-claudios-key`; sustituyó a Cognito para la entrega).
 - Infraestructura como código: un archivo de AWS SAM (`infra/template.yaml`). Cada integrante puede desplegar su
   copia con `sam deploy --stack-name claudios-<nombre>`.
 - Región: `us-east-2` (Cost Explorer responde en `us-east-1`).
