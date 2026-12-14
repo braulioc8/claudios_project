@@ -93,34 +93,34 @@ class OAuthTest(unittest.TestCase):
         for provider in ("supabase", "firebase"):
             status, result = self.authorize(provider)
             self.assertEqual(status, 200, result)
-        return {c["provider"]: c for c in self.call("GET", "/connections")[1]}
+        return {c["provider"]: c for c in self.call("GET", "/connections", key=KEY)[1]}
 
     def test_both_providers_answer_together_and_follow_the_contract(self):
         connections = self.connect_both()
         check("Connection", list(connections.values()), many=True)
         self.assertNotIn("fb-project", json.dumps([c for c in connections.values() if "externalAccountId" in c]))
-        services = self.call("GET", "/services")[1]
+        services = self.call("GET", "/services", key=KEY)[1]
         check("Service", services, many=True)
         self.assertEqual({s["provider"] for s in services}, {"supabase", "firebase"})
         refs = []
         for service in services:
-            metrics = self.call("GET", f"/services/{service['id']}/metrics")[1] if service["key"] != "supabase/api" else []
+            metrics = self.call("GET", f"/services/{service['id']}/metrics", key=KEY)[1] if service["key"] != "supabase/api" else []
             check("MetricDescriptor", metrics, many=True)
             refs += [m["ref"] for m in metrics]
         # The browser asks with its own `to`, a moment before the API reads the value.
         asked = {"refs": refs, "from": (self.web.now - timedelta(hours=3)).isoformat(),
                  "to": (self.web.now - timedelta(seconds=2)).isoformat()}
-        series = self.call("POST", "/metrics/query", asked)[1]
+        series = self.call("POST", "/metrics/query", asked, key=KEY)[1]
         check("Series", series, many=True)
         self.assertEqual([s["ref"] for s in series], refs)
         self.assertEqual({s["points"][0]["v"] for s in series}, {7.0, 3.0})
-        logs = self.call("GET", "/logs")[1]
+        logs = self.call("GET", "/logs", key=KEY)[1]
         check("LogEntry", logs, many=True)
         self.assertEqual({e["service"].split("/")[0] for e in logs}, {"supabase", "firebase"})
         self.assertNotIn("abc", json.dumps(logs))
-        self.assertEqual({e["service"] for e in self.call("GET", "/logs", query={"service": "supabase/database"})[1]},
+        self.assertEqual({e["service"] for e in self.call("GET", "/logs", key=KEY, query={"service": "supabase/database"})[1]},
                          {"supabase/database"})
-        self.assertEqual(self.call("GET", "/logs", query={"service": "AWS/Lambda"}), (200, []))
+        self.assertEqual(self.call("GET", "/logs", key=KEY, query={"service": "AWS/Lambda"}), (200, []))
 
     def test_tokens_stay_out_of_the_table_and_go_when_disconnected(self):
         connections = self.connect_both()
@@ -128,37 +128,37 @@ class OAuthTest(unittest.TestCase):
         self.assertEqual(len(self.secrets.list_secrets()["SecretList"]), 2)
         self.assertEqual(self.call("DELETE", f"/connections/{connections['supabase']['id']}", key=KEY)[0], 204)
         self.assertEqual(len(self.secrets.list_secrets()["SecretList"]), 1)
-        self.assertEqual({s["provider"] for s in self.call("GET", "/services")[1]}, {"firebase"})
+        self.assertEqual({s["provider"] for s in self.call("GET", "/services", key=KEY)[1]}, {"firebase"})
 
     def test_connecting_again_keeps_the_id(self):
         before = self.connect_both()
         self.assertEqual(self.connect_both(), before)   # rules and pinned metrics point to the id
         self.assertEqual(len(self.secrets.list_secrets()["SecretList"]), 2)
-        self.assertEqual(self.call("GET", "/services")[0], 200)
+        self.assertEqual(self.call("GET", "/services", key=KEY)[0], 200)
 
     def test_one_account_that_fails_is_shown_and_does_not_hide_the_other(self):
         self.connect_both()
         self.web.down = {"supabase"}
         with self.assertLogs(level="WARNING"):
-            services = self.call("GET", "/services")[1]
+            services = self.call("GET", "/services", key=KEY)[1]
         self.assertEqual({s["provider"] for s in services}, {"firebase"})
-        status = {c["provider"]: c["status"] for c in self.call("GET", "/connections")[1]}
+        status = {c["provider"]: c["status"] for c in self.call("GET", "/connections", key=KEY)[1]}
         self.assertEqual(status, {"supabase": "error", "firebase": "connected"})
         self.web.down = {"supabase", "firebase"}
         with self.assertLogs(level="WARNING"):
-            self.assertEqual(self.call("GET", "/services")[1]["code"], "rate_limited")
+            self.assertEqual(self.call("GET", "/services", key=KEY)[1]["code"], "rate_limited")
         self.web.down = set()
-        self.assertEqual({s["provider"] for s in self.call("GET", "/services")[1]}, {"supabase", "firebase"})
-        self.assertFalse(any("error" in c for c in self.call("GET", "/connections")[1]))
+        self.assertEqual({s["provider"] for s in self.call("GET", "/services", key=KEY)[1]}, {"supabase", "firebase"})
+        self.assertFalse(any("error" in c for c in self.call("GET", "/connections", key=KEY)[1]))
 
     def test_expired_tokens_are_renewed_once_even_by_two_lambdas(self):
         self.connect_both()
         other = self.make_app()
-        self.assertEqual(other.handle("GET", "/services", {}, None, None)[0], 200)
+        self.assertEqual(other.handle("GET", "/services", {}, None, KEY)[0], 200)
         self.web.now += timedelta(hours=1)
-        self.assertEqual(self.call("GET", "/services")[0], 200)
+        self.assertEqual(self.call("GET", "/services", key=KEY)[0], 200)
         self.assertEqual(self.web.grants, 4)   # two connections and two renewals
-        self.assertEqual(other.handle("GET", "/services", {}, None, None)[0], 200)   # its copy was old: reads the new one
+        self.assertEqual(other.handle("GET", "/services", {}, None, KEY)[0], 200)   # its copy was old: reads the new one
         self.assertEqual((self.web.grants, self.slept), (4, []))
 
     def test_a_renewal_lost_to_another_lambda_uses_its_tokens(self):
@@ -175,7 +175,7 @@ class OAuthTest(unittest.TestCase):
                 return 400, "{}"
             return real(method, url, **kwargs)
         self.web.request = beaten
-        self.assertEqual(self.call("GET", "/services")[0], 200)
+        self.assertEqual(self.call("GET", "/services", key=KEY)[0], 200)
         self.assertEqual(self.slept, [1])
 
     def test_a_revoked_access_asks_to_connect_again(self):
@@ -183,10 +183,10 @@ class OAuthTest(unittest.TestCase):
         self.web.now += timedelta(hours=1)
         self.web.refresh = {}
         with self.assertLogs(level="WARNING"):
-            self.assertEqual(self.call("GET", "/services")[1]["code"], "unauthorized")
-        self.assertIn("Vuelve a conectarla", self.call("GET", "/connections")[1][0]["error"])
+            self.assertEqual(self.call("GET", "/services", key=KEY)[1]["code"], "unauthorized")
+        self.assertIn("Vuelve a conectarla", self.call("GET", "/connections", key=KEY)[1][0]["error"])
         self.assertEqual(self.authorize("supabase")[0], 200)
-        self.assertEqual(self.call("GET", "/services")[0], 200)
+        self.assertEqual(self.call("GET", "/services", key=KEY)[0], 200)
 
     def test_several_projects_are_never_guessed(self):
         for provider, projects in (("supabase", ["a", "b"]), ("firebase", ["a", "b"])):
@@ -196,7 +196,7 @@ class OAuthTest(unittest.TestCase):
         self.assertEqual(self.secrets.list_secrets()["SecretList"], [])
         self.app = self.make_app(project="b")
         self.assertEqual(self.authorize("firebase")[0], 200)
-        self.assertEqual(self.call("GET", "/connections")[1][0]["name"], "b")
+        self.assertEqual(self.call("GET", "/connections", key=KEY)[1][0]["name"], "b")
 
     def test_bad_callbacks_connect_nothing(self):
         with self.assertLogs(level="WARNING"):

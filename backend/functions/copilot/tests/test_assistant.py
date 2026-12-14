@@ -63,7 +63,8 @@ class AssistantTest(unittest.TestCase):
 
     def ask(self, question="¿Hubo errores hoy?", accounts=None, key=None):
         assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", self.quota, elapsed=lambda: next(self.seconds))
-        return App(self.store, "key", accounts, copilot=assistant).handle(
+        return App(self.store, "key", accounts, copilot=assistant,
+                   public_aws_connection_id="aws-1" if accounts is not None else "").handle(
             "POST", "/copilot", {}, json.dumps({"question": question}), key)
 
     def found(self, turn=1):
@@ -295,7 +296,8 @@ class CopilotInfrastructureTest(unittest.TestCase):
         self.assertLessEqual(route_limits["ThrottlingRateLimit"], 3)
         role_policies = resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
         assume_role = next(item for item in role_policies if item.get("Action") == "sts:AssumeRole")
-        self.assertIn("${AWS::StackName}-api", assume_role["Condition"]["ArnEquals"]["lambda:SourceFunctionArn"])
+        assumed_by = assume_role["Condition"]["ArnEquals"]["lambda:SourceFunctionArn"]
+        self.assertTrue(any("${AWS::StackName}-api" in arn for arn in assumed_by))
         bedrock = next(item for item in role_policies if item.get("Action") == "bedrock:InvokeModel")
         self.assertEqual(
             bedrock["Condition"]["ArnEquals"]["lambda:SourceFunctionArn"],

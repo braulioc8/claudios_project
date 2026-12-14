@@ -11,15 +11,17 @@ class RedactionTests(unittest.TestCase):
 
     def test_structured_and_unstructured_secrets_are_hidden(self):
         fake_aws_key = "AKIA" + "X" * 16
+        fake_google_oauth_token = "ya29." + "g" * 40
         source = (
             'ERROR password="two words" token=very-private-value '
             'Authorization: Bearer header.payload.signature '
-            f'email=person@example.org {fake_aws_key} eyJabc.eyJdef.signature'
+            f'email=person@example.org {fake_aws_key} eyJabc.eyJdef.signature {fake_google_oauth_token}'
         )
         redacted = redact_message(source)
         for secret in (
             "two words", "very-private-value", "header.payload.signature",
             "person@example.org", fake_aws_key, "eyJabc.eyJdef.signature",
+            fake_google_oauth_token,
         ):
             self.assertNotIn(secret, redacted)
         self.assertIn("password=\"[redacted]\"", redacted)
@@ -56,6 +58,16 @@ class RedactionTests(unittest.TestCase):
         redacted = redact_message(source)
         self.assertNotIn("hidden-aws-secret", redacted)
         self.assertNotIn("short-token", redacted)
+
+    def test_claudios_write_headers_and_keys_are_hidden(self):
+        source = ('headers={"x-claudios-key":"private-header"} '
+                  "team_key=private-team-key write-key='private-write-key'")
+        redacted = redact_message(source)
+        for secret in ("private-header", "private-team-key", "private-write-key"):
+            self.assertNotIn(secret, redacted)
+        self.assertIn('"x-claudios-key":"[redacted]"', redacted)
+        self.assertIn("team_key=[redacted]", redacted)
+        self.assertIn("write-key='[redacted]'", redacted)
 
     def test_unquoted_secrets_preserve_closing_delimiters(self):
         self.assertEqual("(apikey=[redacted])", redact_message("(apikey=secret)"))

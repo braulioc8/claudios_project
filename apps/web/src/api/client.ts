@@ -5,6 +5,8 @@ import { fixtures } from './fixtures'
 import type {
   AlertEvent, AlertRule, AwsConnectionRequest, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry,
   MetricDescriptor, MetricQuery, Provider, Scenario, Series, Service, SimulationStarted,
+  AlertEvent, AlertRule, AwsConnectionRequest, Connection, ConnectStart, CopilotAnswer, CostItem, Dashboard, LogEntry,
+  MetricDescriptor, MetricQuery, Provider, Series, Service,
 } from './types'
 
 /** An error answer from the API (shape `Error` in the contract) or a failed request. */
@@ -75,6 +77,10 @@ export function parseSimulationStarted(raw: unknown, requested: Scenario): Simul
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<SimulationStarted>
   if (body.scenario !== requested || Number.isNaN(parseInstant(body.startedAt))) throw new ApiError(502, 'bad_response', NOT_CONFIRMED)
   return { scenario: body.scenario, startedAt: body.startedAt as string }
+  /** The widgets this workspace pinned to its dashboard. */
+  dashboard(): Promise<Dashboard>
+  /** Replaces the pinned widgets with the given list (the contract has no per-widget route). */
+  saveDashboard(dashboard: Dashboard): Promise<Dashboard>
 }
 
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
@@ -83,6 +89,7 @@ const sameRef = (a: { connectionId: string; service: string; metric: string }, b
 function demoApi(alertDelayMs: number): Api {
   const wait = <T,>(value: T) => Promise.resolve(structuredClone(value))
   const simulated: AlertEvent[] = []   // alerts "fired" by simulate(), newest first (the contract order)
+  let dashboard = structuredClone(fixtures.dashboard)   // lives only as long as this page: nothing is saved anywhere
   const registered: Connection[] = []   // accounts "connected" in this demo page; gone on reload
   return {
     mode: 'demo',
@@ -99,6 +106,10 @@ function demoApi(alertDelayMs: number): Api {
       const startedAt = new Date().toISOString()
       setTimeout(() => simulated.unshift(demoAlert(scenario, new Date().toISOString())), alertDelayMs)
       return wait<SimulationStarted>({ scenario, startedAt })
+    dashboard: () => wait(dashboard),
+    saveDashboard: (d) => {
+      dashboard = structuredClone(d)
+      return wait(dashboard)
     },
     startConnection: (provider) =>
       wait<ConnectStart>(
@@ -189,7 +200,12 @@ export function createApi(
       }
       return parseSimulationStarted(raw, scenario)
     },
+    dashboard: () => call('/dashboard'),
+    saveDashboard: (d) => call('/dashboard', { method: 'PUT', body: JSON.stringify(d) }),
   }
 }
 
-export const api: Api = createApi(import.meta.env.VITE_API_URL ?? '')
+// Imported here, next to its only use, so this change does not touch the imports other branches edit.
+import { retryOnThrottle } from './retry'
+
+export const api: Api = createApi(import.meta.env.VITE_API_URL ?? '', retryOnThrottle((...a) => fetch(...a)))

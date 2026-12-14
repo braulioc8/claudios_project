@@ -120,6 +120,9 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(self.call("POST", "/connections/aws", request), (201, connection))
         self.assertEqual(self.call("POST", "/connections/aws", {**request, "roleArn": OTHER_ROLE})[0], 400)
         public = self.call("GET", "/connections", key=None)[1]
+        self.assertEqual(public, [])   # no AWS account is public without an explicit allowlist
+        self.app._public_aws_connection_id = connection["id"]
+        public = self.call("GET", "/connections", key=None)[1]
         self.assertEqual(public, [connection])
         self.assertNotIn(ROLE, json.dumps(public))
         self.assertNotIn(request["externalId"], json.dumps(public))
@@ -154,6 +157,7 @@ class AccountsTest(unittest.TestCase):
 
     def test_every_read_is_real_and_follows_the_contract(self):
         connection, _ = self.connect()
+        self.app._public_aws_connection_id = connection["id"]
         services = self.call("GET", "/services", key=None)[1]
         check("Service", services, many=True)
         self.assertEqual([(s["key"], s["health"], s["monthToDateCostUsd"]) for s in services], [("AWS/Lambda", "ok", 1.5)])

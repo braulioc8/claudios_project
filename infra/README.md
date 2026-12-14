@@ -24,6 +24,9 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   `--parameter-overrides` como `"ConnectTemplateUrl=https://<bucket>.s3.us-east-2.amazonaws.com/connect-role.yaml"`:
   `aws s3 cp connect-role.yaml s3://<bucket>/connect-role.yaml`. Para conectar la misma cuenta dueña del bucket debería
   bastar un objeto privado (falta comprobarlo); para cuentas ajenas el objeto tiene que ser de lectura pública.
+- Después de registrar la cuenta mediante `POST /connections/aws`, configura `PublicAwsConnectionId` con el `id`
+  devuelto por esa operación y actualiza la pila. No uses el ID de cuenta AWS; el parámetro selecciona una conexión
+  concreta y evita publicar otras cuentas conectadas.
 - Para poder conectar **Supabase y Firebase**, crea una aplicación OAuth en cada uno y agrega sus datos:
 
   | | Supabase | Firebase |
@@ -36,8 +39,11 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
 
   En Google, activa las API de Firebase Management, Cloud Monitoring y Cloud Logging, y agrega como usuario de prueba la
   cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
-- **Antes de conectar una cuenta a la demo:** sus servicios, métricas, costos del mes y registros (con datos sensibles
-  ocultos) quedan a la vista de cualquiera que tenga la URL.
+- **Lecturas públicas:** cualquiera que tenga la URL puede consultar servicios, métricas, costos del mes y registros
+  únicamente de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, las cuentas reales
+  no se muestran a lectores anónimos. Pedir explícitamente otra conexión devuelve `401`. Supabase y Firebase solo se
+  devuelven en lecturas con la clave del equipo; no conectes proyectos ajenos a una demo pública hasta que exista
+  autenticación de usuario.
 - El asistente usa Amazon Bedrock y se puede preguntar sin clave. `"CopilotDailyQuestions=<n>"` limita las preguntas por día
   entre todos (200 si no se indica; 0 lo apaga).
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.

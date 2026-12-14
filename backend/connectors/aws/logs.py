@@ -12,7 +12,10 @@ from backend.shared.redaction import redact_message
 
 
 _MAX_GROUPS = 100
-_MAX_PAGES = 100
+_MAX_PAGES_PER_QUERY = 10
+_MAX_TOTAL_PAGES = 100
+_MAX_EVENTS_SCANNED = 5000
+_MAX_EVENT_BYTES = 2_000_000
 _ERROR = re.compile(r"\b(?:error|fatal|exception|critical)\b", re.IGNORECASE)
 _WARN = re.compile(r"\b(?:warn|warning)\b", re.IGNORECASE)
 
@@ -30,7 +33,7 @@ def _iso(value: datetime) -> str:
 def _pages(client: Any, operation: str, request: dict[str, Any]):
     token = None
     seen = set()
-    for _ in range(_MAX_PAGES):
+    for _ in range(_MAX_PAGES_PER_QUERY):
         params = dict(request)
         if token:
             params["nextToken"] = token
@@ -96,12 +99,18 @@ def logs(connection: Mapping[str, Any], *, client_factory: Callable[[Mapping[str
     fetched_at = _iso(fetched)
     entries: list[tuple[int, dict[str, Any]]] = []
     groups_read = 0
+    pages_read = 0
+    events_scanned = 0
+    event_bytes_scanned = 0
     for region in dict.fromkeys(regions):
         try:
             client = client_factory(connection, region)
         except Exception:
             raise RuntimeError("CloudWatch Logs client unavailable") from None
         for page in _pages(client, "describe_log_groups", {"limit": 50}):
+            pages_read += 1
+            if pages_read > _MAX_TOTAL_PAGES:
+                raise RuntimeError("CloudWatch Logs total page limit exceeded")
             groups = page.get("logGroups")
             if not isinstance(groups, list):
                 raise RuntimeError("CloudWatch Logs returned invalid log groups")
@@ -115,16 +124,25 @@ def logs(connection: Mapping[str, Any], *, client_factory: Callable[[Mapping[str
                 if groups_read > _MAX_GROUPS:
                     raise RuntimeError("CloudWatch Logs group limit exceeded")
                 request = {"logGroupName": name, "startTime": start_ms,
-                           "endTime": end_ms, "limit": min(10000, max(50, limit)),
+                           "endTime": end_ms, "limit": min(100, max(50, limit)),
                            "startFromHead": False}
                 seen_events = set()
                 for event_page in _pages(client, "filter_log_events", request):
+                    pages_read += 1
+                    if pages_read > _MAX_TOTAL_PAGES:
+                        raise RuntimeError("CloudWatch Logs total page limit exceeded")
                     events = event_page.get("events")
                     if not isinstance(events, list):
                         raise RuntimeError("CloudWatch Logs returned invalid events")
+                    events_scanned += len(events)
+                    if events_scanned > _MAX_EVENTS_SCANNED:
+                        raise RuntimeError("CloudWatch Logs event scan limit exceeded")
                     for event in events:
                         if not isinstance(event, Mapping) or not isinstance(event.get("timestamp"), int) or isinstance(event.get("timestamp"), bool) or not isinstance(event.get("message"), str):
                             raise RuntimeError("CloudWatch Logs returned an invalid event")
+                        event_bytes_scanned += len(event["message"].encode("utf-8"))
+                        if event_bytes_scanned > _MAX_EVENT_BYTES:
+                            raise RuntimeError("CloudWatch Logs event size limit exceeded")
                         if not start_ms <= event["timestamp"] < end_ms:
                             continue
                         event_id = event.get("eventId")

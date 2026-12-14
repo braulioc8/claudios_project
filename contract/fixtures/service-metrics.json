@@ -5,7 +5,7 @@
       "service": "AWS/Lambda",
       "metric": "Errors",
       "dimensions": {
-        "FunctionName": "claudios-chaos"
+        "FunctionName": "claudios-demo-chaos"
       },
       "stat": "Sum",
       "region": "us-east-2"
@@ -26,7 +26,7 @@
       "service": "AWS/Lambda",
       "metric": "Invocations",
       "dimensions": {
-        "FunctionName": "claudios-chaos"
+        "FunctionName": "claudios-demo-chaos"
       },
       "stat": "Sum",
       "region": "us-east-2"
@@ -41,7 +41,7 @@
       "service": "AWS/Lambda",
       "metric": "Duration",
       "dimensions": {
-        "FunctionName": "claudios-chaos"
+        "FunctionName": "claudios-demo-chaos"
       },
       "stat": "p95",
       "region": "us-east-2"
@@ -61,7 +61,7 @@
       "service": "AWS/Lambda",
       "metric": "Throttles",
       "dimensions": {
-        "FunctionName": "claudios-chaos"
+        "FunctionName": "claudios-demo-chaos"
       },
       "stat": "Sum",
       "region": "us-east-2"
