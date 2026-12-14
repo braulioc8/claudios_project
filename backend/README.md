@@ -17,10 +17,10 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
-Las lecturas anónimas exponen únicamente la conexión AWS configurada con `PublicAwsConnectionId`. Si el parámetro queda
-vacío, no muestran conexiones reales. Pedir expresamente una conexión privada devuelve `401`. Las lecturas de Supabase y
-Firebase requieren la clave del equipo hasta que haya autenticación de usuario; el tablero público no adjunta esa clave
-a las consultas de lectura.
+Las lecturas anónimas exponen únicamente la conexión AWS configurada con `PublicAwsConnectionId` y las de Supabase y
+Firebase nombradas en `PublicConnectionIds`. Con los dos parámetros vacíos no muestran conexiones reales. Pedir
+expresamente una conexión privada devuelve `401`. Los registros de Supabase y Firebase requieren siempre la clave del
+equipo.
 
 ## Registros de AWS (#33)
 
