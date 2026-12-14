@@ -10,17 +10,22 @@ from typing import Any
 from urllib.parse import unquote
 
 from .app import App
+from .providers import build_accounts
 from .store import DynamoStore
 
 log = logging.getLogger(__name__)
 
 
 @functools.cache
-def _app() -> App:
+def _app(base_url: str) -> App:
     import boto3
 
-    store = DynamoStore(boto3.client("dynamodb"), os.environ["TABLE_NAME"], os.environ["WORKSPACE"])
-    return App(store, os.environ["WRITE_KEY"])
+    table, workspace = os.environ["TABLE_NAME"], os.environ["WORKSPACE"]
+    dynamo = boto3.client("dynamodb")
+    return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
+               build_accounts(boto3=boto3, dynamo=dynamo, workspace=workspace, table_name=table,
+                              cache_table_name=os.environ["CACHE_TABLE_NAME"], base_url=base_url),
+               os.environ.get("DASHBOARD_URL", ""))
 
 
 def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
@@ -35,10 +40,13 @@ def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
         log.exception("unhandled error in %s", method)
         status, result = 500, {"code": "internal_error", "message": "Algo falló de nuestro lado. Intenta de nuevo."}
     response: dict[str, Any] = {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8"}}
-    if result is not None:
+    if status == 302:
+        response["headers"] = {"location": result}
+    elif result is not None:
         response["body"] = json.dumps(result, ensure_ascii=False)
     return response
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
-    return respond(_app(), event)
+    # The address comes with each request: in the template, the function and its API would depend on each other.
+    return respond(_app(f"https://{event['requestContext']['domainName']}"), event)

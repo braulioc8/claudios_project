@@ -81,6 +81,15 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(events, [newer, older])
         self.assertEqual(self.call("GET", "/alerts", query={"state": "firing"})[1], [newer])
 
+    def test_connected_accounts_never_mix_fixture_alerts(self):
+        class ConnectedAccounts:
+            def connections(self):
+                return [{"id": "aws-demo", "provider": "aws", "status": "connected"}]
+
+        self.app = App(MemoryStore(), KEY, ConnectedAccounts())
+        status, events = self.call("GET", "/alerts")
+        self.assertEqual((status, events), (200, []))
+
     def test_metric_query_returns_only_what_was_asked(self):
         ref = fixture("metrics-query")[0]["ref"]
         query = {"refs": [ref], "from": "2026-12-12T00:00:00Z", "to": "2026-12-12T01:00:00Z"}
@@ -115,6 +124,10 @@ class ApiTest(unittest.TestCase):
                     check("Error", body)
         with self.assertRaises(ValueError):
             App(MemoryStore(), "")
+
+    def test_the_browser_preflight_needs_no_key(self):
+        for path in ("/services", "/alert-rules", "/simulate"):
+            self.assertEqual(self.call("OPTIONS", path), (204, None))
 
     def test_addresses_are_hidden_without_the_key(self):
         self.call("POST", "/alert-rules", RULE, KEY)

@@ -23,6 +23,7 @@ _UNQUOTED_FIELD = re.compile(
 )
 _BEARER = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+")
 _AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
+_AWS_ACCOUNT = re.compile(r"(?<!\d)\d{12}(?!\d)")   # in ARNs and error messages; anyone can read /logs
 _KNOWN_TOKEN = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}|"
     r"AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{20,})\b"
@@ -32,7 +33,7 @@ _EMAIL = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 
 
 def redact_message(message: str) -> str:
-    """Replace common credentials and email addresses with ``[redacted]``.
+    """Replace common credentials, AWS account IDs and email addresses with ``[redacted]``.
 
     This is defense in depth, not a substitute for avoiding secrets in logs.
     """
@@ -56,6 +57,7 @@ def redact_message(message: str) -> str:
 
     result = _UNQUOTED_FIELD.sub(redact_unquoted_field, result)
     result = _AWS_KEY.sub("[redacted]", result)
+    result = _AWS_ACCOUNT.sub("[redacted]", result)
     result = _KNOWN_TOKEN.sub("[redacted]", result)
     result = _JWT.sub("[redacted]", result)
     return _EMAIL.sub("[redacted]", result)

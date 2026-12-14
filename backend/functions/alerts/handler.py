@@ -5,27 +5,14 @@ from datetime import datetime, timezone
 from functools import lru_cache
 import logging
 import os
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
+from .adapters import AccountsCostSource, AccountsMetricSource
 from .dynamo import DynamoAlertStore, DynamoRuleSource
 from .integration import RuleSnapshot, run_evaluation
 from .notifications import dispatch_notifications
 
 log = logging.getLogger(__name__)
-
-
-class ConnectorPending:
-    """Fail closed until #12 supplies authorized connection-backed data sources."""
-
-    def query(self, snapshot: RuleSnapshot, *, at: str):
-        return [], "end"
-
-
-class CostConnectorPending:
-    """The AWS Cost Explorer connector exists, but #12 has not wired connections into this Lambda."""
-
-    def query(self, snapshot: RuleSnapshot, *, at: str) -> Sequence[Mapping[str, Any]]:
-        return []
 
 
 class AssessmentLogger:
@@ -43,10 +30,16 @@ def _runtime():
     table = os.environ["TABLE_NAME"]
     workspace = os.environ["WORKSPACE"]
     ddb = boto3.client("dynamodb")
+    from backend.functions.api.providers import build_accounts
+
+    accounts = build_accounts(
+        boto3=boto3, dynamo=ddb, workspace=workspace, table_name=table,
+        cache_table_name=os.environ["CACHE_TABLE_NAME"], base_url=os.environ["API_BASE_URL"],
+    )
     return (
         DynamoRuleSource(ddb, table, workspace),
-        ConnectorPending(),
-        CostConnectorPending(),
+        AccountsMetricSource(accounts),
+        AccountsCostSource(accounts),
         DynamoAlertStore(ddb, table),
         boto3.client("sns"),
         workspace,
@@ -57,18 +50,20 @@ def _runtime():
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     """Evaluate configured rules and drain the durable notification outbox.
 
-    The provider adapter is deliberately fail-closed until the connection store and
-    AssumeRole wiring from #12 is available; unavailable data never resolves alerts.
+    Unavailable provider data never resolves an alert, and delivery failures surface
+    as failed Lambda invocations so the scheduler/monitoring can observe them.
     """
     raw_time = event.get("time") if isinstance(event, dict) else None
     try:
-        at = datetime.fromisoformat(raw_time.replace("Z", "+00:00")) if isinstance(raw_time, str) else datetime.now(timezone.utc)
+        if not isinstance(raw_time, str):
+            raise ValueError("scheduled event is missing time")
+        at = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
         if at.tzinfo is None or at.utcoffset() is None:
             raise ValueError("event time must include timezone")
         at = at.astimezone(timezone.utc)
     except (ValueError, TypeError):
         log.error("scheduled alert event has invalid time")
-        at = datetime.now(timezone.utc)
+        raise RuntimeError("scheduled alert event has invalid time") from None
 
     rules, metrics, costs, store, sns, workspace, topic_arn = _runtime()
     evaluation_failed = False
@@ -80,8 +75,20 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         evaluation_failed = True
 
     notifications = dispatch_notifications(store, sns, scope=workspace, topic_arn=topic_arn, at=at)
-    if evaluation_failed:
-        # Mark the invocation as failed so EventBridge can retry this logical tick.
-        # Persisted state revisions make a retry safe when some rules already committed.
-        raise RuntimeError("scheduled alert evaluation failed") from None
+    required_counts = ("sent", "suppressed", "deferred", "failed")
+    counts_valid = isinstance(notifications, Mapping) and all(
+        isinstance(notifications.get(name), int)
+        and not isinstance(notifications.get(name), bool)
+        and notifications[name] >= 0
+        for name in required_counts
+    )
+    failed = notifications.get("failed") if isinstance(notifications, Mapping) else None
+    delivery_failed = not counts_valid or failed > 0
+    if delivery_failed:
+        log.error("scheduled alert notification delivery failed",
+                  extra={"failed": failed if counts_valid else "unknown"})
+    if evaluation_failed or delivery_failed:
+        # Do not report a successful invocation when evaluation or durable delivery
+        # processing failed. Outbox leases and stable evaluation times make retries safe.
+        raise RuntimeError("scheduled alert processing failed") from None
     return {"evaluatedRules": len(results), "notifications": notifications}

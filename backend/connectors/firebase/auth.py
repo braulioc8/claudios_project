@@ -438,6 +438,8 @@ def _pick_project(projects: list[dict[str, Any]], project_id: str | None) -> tup
             if pid == project_id:
                 return str(pid), str(proj.get("displayName") or pid)
         raise FirebaseAuthError("project_not_found", "Requested Firebase project was not accessible")
+    if len(projects) > 1:   # what is connected becomes visible: never guess which one
+        raise FirebaseAuthError("several_projects", "Several Firebase projects are accessible and none was chosen")
     first = projects[0]
     pid = first.get("projectId")
     if not isinstance(pid, str) or not pid:

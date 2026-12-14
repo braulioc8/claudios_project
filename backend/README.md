@@ -36,6 +36,7 @@ ningún proveedor debe registrar secretos deliberadamente.
 
 Pruebas sin cuenta AWS: `python -m unittest discover -s backend/shared/tests -v`
 y `python -m unittest discover -s backend/connectors/aws/tests -v`.
+
 ## Conector de métricas AWS (#22)
 
 `backend.connectors.aws.discover.discover(connection, *, client_factory, catalog=None)`
@@ -65,6 +66,7 @@ Ejecutar las pruebas simuladas, sin cuenta AWS:
 ```bash
 python -m unittest discover -s backend/connectors/aws/tests -v
 ```
+
 ## Conexión AWS (preparación)
 
 `connectors/aws/auth.py` prepara el enlace de CloudFormation y valida el acceso al rol con STS.
@@ -107,6 +109,7 @@ Notas del catálogo (`backend/catalog/`):
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```
+
 ## Conector Supabase
 
 `connectors/supabase/` implementa OAuth 2.0 con PKCE (`S256`) contra la Management API (sin usar el endpoint directo con `service_role`):
@@ -120,7 +123,7 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/firebase/tests -v
 ```bash
 PYTHONPATH=. python -m unittest discover -s backend/connectors/supabase/tests -v
 ```
-## Runtime de alertas (#31, avance)
+## Runtime de alertas (#31)
 
 Desde la raíz, ejecuta `python -m unittest discover -s backend/functions/alerts/tests -v`.
 `evaluate_rules` acepta únicamente períodos de métricas completos y conserva la procedencia. La
@@ -136,16 +139,24 @@ lease dura dos minutos. La entrega es al menos una vez: si SNS acepta el mensaje
 de confirmación, el correo puede duplicarse.
 
 `infra/template.yaml` incluye un schedule de un minuto, detrás del parámetro
-`EnableAlertEvaluation` (por defecto `false`), y restringe los permisos del runtime a la tabla y al
-tema SNS de la pila. La función lee reglas persistidas; todavía no dispone del adaptador que vincula
-una regla a la conexión AWS autorizada. Activa el schedule después de que #12 integre el almacén de
-conexiones y `AssumeRole`; hasta entonces no hay consultas reales ni transiciones. El forecast
-mensual sigue sin estar disponible porque el conector #23 implementa `GetCostAndUsage`, no
-pronósticos. Esta rama no incluye todavía la comprobación completa en una pila de prueba.
+`EnableAlertEvaluation` (por defecto `false`). El runtime reutiliza `Accounts` de la API, incluidos el
+almacén DynamoDB, OAuth y `AssumeRole`, y consulta únicamente la conexión indicada por la regla. AWS
+devuelve períodos completos de CloudWatch y Firebase usa los intervalos de Cloud Monitoring; las
+capturas puntuales actuales de Supabase no se consideran una ventana completa y esas reglas quedan no
+disponibles. Los costos `month-to-date` consultan las cuentas seleccionadas; costos vacíos y pronósticos
+no resuelven alertas.
 
-Un resultado no evaluable, error de proveedor o fallo de persistencia se registra sin valores de
-métrica, destinatarios ni secretos. Un `AlertEvent` persistido reemplaza las fixtures en `GET /alerts`;
-si no existen eventos guardados, la API conserva las fixtures de demostración.
+Cada transición, estado y aviso pendiente se guarda en una transacción. El despachador verifica que las
+suscripciones de correo estén confirmadas y coincidan exactamente con `notify`, aplica reintentos con
+backoff y suprime datos `demo`. La entrega es al menos una vez; si SNS acepta el mensaje y falla el
+registro de confirmación, el correo puede duplicarse. Los fallos de despacho provocan una invocación
+fallida visible en CloudWatch, no un resultado exitoso falso. Un `AlertEvent` persistido reemplaza las
+fixtures en `GET /alerts`; cuando hay cuentas conectadas no se mezclan ejemplos.
+
+El evaluador comparte el rol IAM de la API porque los roles conectados confían en ese principal; la
+política concede las acciones DynamoDB de las transacciones y publica/lista suscripciones solo en el
+tema SNS de la pila. Activa el schedule únicamente después de validar una cuenta conectada y confirmar
+la suscripción de correo. Esta integración no ha sido desplegada ni probada en una pila real.
 ## Costos AWS (Cost Explorer + caché TTL)
 
 `connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
@@ -156,17 +167,36 @@ Para correr las pruebas unitarias simuladas desde la raíz (Python 3.12):
 python -m pip install boto3 pyyaml jsonschema
 PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 ```
+
 ## La API (`backend/functions/api/`)
 
-Sirve las rutas de `contract/openapi.yaml`. Los datos de proveedores salen de `contract/fixtures/` (sello `demo`); las
-reglas de alerta y el tablero se guardan en DynamoDB, y mientras no haya nada guardado se devuelven los de ejemplo.
-Conectar cuentas, simular incidentes y el asistente responden 501 hasta que existan.
+Sirve las rutas de `contract/openapi.yaml`:
+
+- **Sin cuentas conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
+- **Con al menos una,** todo es real y los ejemplos desaparecen: nunca se mezclan. `accounts.py` reparte cada lectura
+  entre `aws.py` y `oauth.py` (Supabase y Firebase), que llaman a los conectores.
+- **Si una cuenta falla,** `/services` y `/logs` muestran las demás y `GET /connections` la marca con `status: error` y
+  el motivo. Si fallan todas, la ruta responde 502. `/costs` falla entera, para no mostrar un total incompleto. `GET /alerts` devuelve eventos persistidos del evaluador (#31) y no mezcla fixtures cuando hay cuentas conectadas.
+- **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
+  nunca salen por la API.
+- **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
+- **Responden 501** hasta que existan: simular incidentes y el asistente.
+
+Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
+el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.
+
+Conectar Supabase o Firebase: `POST /connections/<proveedor>/start` devuelve la dirección donde la persona autoriza; el
+proveedor la regresa a `/connections/<proveedor>/callback` y de ahí al tablero, en `#/conectar?resultado=<código>`
+(`connected` o el motivo del error). Los tokens viven en Secrets Manager y se renuevan solos. Volver a conectar el mismo
+proyecto conserva su identificador. Si la cuenta tiene varios proyectos, hay que configurar cuál mostrar: nunca se adivina.
+Sus costos no aparecen, porque ninguno de los dos los entrega.
 
 ```bash
-pip install -r backend/requirements.txt pyyaml jsonschema
+pip install -r backend/requirements.txt pyyaml jsonschema "moto[dynamodb,secretsmanager]"
 PYTHONPATH=. python -m unittest discover -s backend/functions/api/tests -v
 python -m backend.functions.api.local   # http://localhost:3001, sin AWS; clave de escritura: local
 ```
 
 Para ver el tablero contra ella: `VITE_API_URL=http://localhost:3001`. Las rutas que cambian algo exigen el encabezado
-`x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify`.
+`x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify` y `GET /costs` solo
+acepta el mes en curso, porque AWS cobra cada periodo nuevo.

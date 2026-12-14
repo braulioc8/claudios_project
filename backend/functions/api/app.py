@@ -1,18 +1,24 @@
 """Routes of contract/openapi.yaml, independent of how they are served (Lambda or the local server).
 
-Provider data comes from contract/fixtures/, whose provenance says `demo`. Alert rules and the dashboard are
-stored for real; until something is saved, the example ones are returned.
+Until an account is connected, everything comes from contract/fixtures/, whose provenance says `demo`. Once one
+is, every answer is real: examples are never mixed in, because alerts and widgets carry no provenance to tell them
+apart. Alert rules and the dashboard are stored for real in both cases.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hmac
 import json
+import logging
 import pathlib
 import uuid
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from . import validation
+from .accounts import Accounts, explain
 from .store import Store
+
+log = logging.getLogger(__name__)
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[3] / "contract" / "fixtures"
 
@@ -43,40 +49,109 @@ def _json(body: str | None) -> Any:
         raise ApiError(400, "invalid_json", "El cuerpo debe ser JSON válido.") from None
 
 
+def _limit(query: Mapping[str, str]) -> int:
+    limit = query.get("limit", "50")
+    if not (limit.isascii() and limit.isdigit() and 1 <= int(limit) <= 500):
+        raise ApiError(400, "invalid_request", "limit debe estar entre 1 y 500.")
+    return int(limit)
+
+
+def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Call AWS. The connectors raise ValueError for a bad request and RuntimeError when the provider fails."""
+    try:
+        return call(*args, **kwargs)
+    except ValueError as error:
+        log.info("rejected request: %s", error)
+        raise invalid from None
+    except RuntimeError as error:
+        log.exception("provider failure")
+        raise ApiError(502, *explain(error)) from None
+
+
 class App:
-    def __init__(self, store: Store, write_key: str) -> None:
+    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "") -> None:
         if not write_key:
             raise ValueError("a write key is required")
-        self._store, self._key = store, write_key
+        self._store, self._key, self._accounts, self._dashboard_url = \
+            store, write_key, accounts, dashboard_url
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None) -> tuple[int, Any]:
         """Answer one request with (status, JSON-ready body). `path` is already URL-decoded."""
+        if method == "OPTIONS":   # CORS preflight: the ANY route sends it here and API Gateway adds the headers
+            return 204, None
         authorized = key is not None and hmac.compare_digest(key.encode(), self._key.encode())
         path = path.strip("/")
         try:
+            parts = path.split("/")
+            if method == "GET" and len(parts) == 3 and (parts[0], parts[2]) == ("connections", "callback"):
+                return self._finish_connection(parts[1], query)
             if method == "GET":
-                if path == "alerts":
-                    from .alerts import read_alerts
-                    return 200, read_alerts(self._store, query, aws=getattr(self, "_aws", None),
-                                            demo_events=fixture("alerts"))
                 return 200, self._read(path, query, authorized)
             if (method, path) == ("POST", "metrics/query"):
-                refs = validation.metric_query(_json(body))
-                return 200, [s for s in fixture("metrics-query") if any(_same_metric(s["ref"], r) for r in refs)]
+                return 200, self._query(_json(body))
             return self._write(method, path, body, authorized)
         except validation.Invalid as error:
             return 400, {"code": "invalid_request", "message": str(error)}
         except ApiError as error:
             return error.status, {"code": error.code, "message": error.message}
 
+    def _connected(self) -> list[dict[str, Any]]:
+        return self._accounts.connections() if self._accounts else []
+
+    def _query(self, body: Any) -> Any:
+        refs = validation.metric_query(body)
+        connected = self._connected()
+        if not connected:
+            return [s for s in fixture("metrics-query") if any(_same_metric(s["ref"], r) for r in refs)]
+        invalid = ApiError(400, "invalid_request", "Alguna métrica no es de una cuenta o región conectada.")
+        return _ask(invalid, self._accounts.query, connected, refs, *validation.metric_range(body))
+
     def _read(self, path: str, query: Mapping[str, str], authorized: bool) -> Any:
-        connection = {"connectionId": query.get("connectionId")}
+        connected = self._connected()
+        if path == "dashboard":
+            return self._store.get("dashboard") or ({"widgets": []} if connected else fixture("dashboard"))
+        if path == "alert-rules":
+            rules = self._store.list("rule#") or ([] if connected else fixture("alert-rules"))
+            # Anyone can read the API: people's addresses are only shown to the team.
+            return rules if authorized else [{**rule, "notify": []} for rule in rules]
+        if path == "alerts":
+            from .alerts import read_alerts
+            return read_alerts(self._store, query, connected=bool(connected), demo_events=fixture("alerts"))
         if path == "connections":
-            return fixture("connections")
+            return [{k: v for k, v in c.items() if k != "externalAccountId"} for c in connected] or fixture("connections")
+        return self._read_accounts(connected, path, query, authorized) if connected else self._read_demo(path, query)
+
+    def _read_accounts(self, connected: list[dict[str, Any]], path: str, query: Mapping[str, str],
+                       authorized: bool) -> Any:
+        chosen = [c for c in connected if _matches(c, {"id": query.get("connectionId")})]
+        invalid = ApiError(400, "invalid_request", "La consulta no es válida.")
+        if path == "services":
+            return _ask(invalid, self._accounts.services, chosen)
+        if path.startswith("services/") and path.endswith("/metrics"):   # the id itself contains "/" (AWS/Lambda)
+            service_id = path[len("services/"):-len("/metrics")]
+            missing = ApiError(404, "not_found", "No existe un servicio con ese identificador.")
+            owner = next((c for c in connected if service_id.startswith(f"{c['id']}:")), None)
+            if owner is None:
+                raise missing
+            return _ask(missing, self._accounts.service_metrics, owner, service_id)
+        if path == "costs":
+            first, last = validation.cost_range(query.get("from"), query.get("to"))
+            today = datetime.now(timezone.utc).date()
+            if not authorized and not validation.is_current_month(first, last, today):
+                # Cost Explorer charges for every new range, and anyone can read the API.
+                raise ApiError(401, "unauthorized", "Ver otro periodo que no sea este mes necesita la clave del equipo.")
+            return _ask(invalid, self._accounts.costs, chosen, first, min(last, today))
+        if path == "logs":
+            return _ask(invalid, self._accounts.logs, chosen, service=query.get("service"), level=query.get("level"),
+                        limit=_limit(query))
+        raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+
+    def _read_demo(self, path: str, query: Mapping[str, str]) -> Any:
+        connection = {"connectionId": query.get("connectionId")}
         if path == "services":
             return [s for s in fixture("services") if _matches(s, connection)]
-        if path.startswith("services/") and path.endswith("/metrics"):   # the id itself contains "/" (AWS/Lambda)
+        if path.startswith("services/") and path.endswith("/metrics"):
             service_id = path[len("services/"):-len("/metrics")]
             service = next((s for s in fixture("services") if s["id"] == service_id), None)
             if service is None:
@@ -84,23 +159,11 @@ class App:
             wanted = {"connectionId": service["connectionId"], "service": service["key"]}
             return [m for m in fixture("service-metrics") if _matches(m["ref"], wanted)]
         if path == "costs":
-            if not query.get("from") or not query.get("to"):
-                raise ApiError(400, "invalid_request", "Los costos necesitan from y to.")
+            validation.cost_range(query.get("from"), query.get("to"))
             return [c for c in fixture("costs") if _matches(c, connection)]
         if path == "logs":
-            limit = query.get("limit", "50")
-            if not (limit.isascii() and limit.isdigit() and 1 <= int(limit) <= 500):
-                raise ApiError(400, "invalid_request", "limit debe estar entre 1 y 500.")
             wanted = {**connection, "service": query.get("service"), "level": query.get("level")}
-            return [e for e in fixture("logs") if _matches(e, wanted)][:int(limit)]
-        if path == "alerts":
-            return [a for a in fixture("alerts") if _matches(a, {"state": query.get("state")})]
-        if path == "dashboard":
-            return self._store.get("dashboard") or fixture("dashboard")
-        if path == "alert-rules":
-            rules = self._store.list("rule#") or fixture("alert-rules")
-            # Anyone can read the API: people's addresses are only shown to the team.
-            return rules if authorized else [{**rule, "notify": []} for rule in rules]
+            return [e for e in fixture("logs") if _matches(e, wanted)][:_limit(query)]
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
 
     def _write(self, method: str, path: str, body: str | None, authorized: bool) -> tuple[int, Any]:
@@ -117,9 +180,51 @@ class App:
             return 201, rule
         if root == "alert-rules" and item_id and method in ("PUT", "DELETE"):
             return self._change_rule(method, item_id, body)
+        if root == "connections" and self._accounts:
+            return self._change_connection(method, item_id, body)
         if (method, root) in (("POST", "connections"), ("DELETE", "connections"), ("POST", "simulate"), ("POST", "copilot")):
             raise ApiError(501, "not_implemented", "Esta función todavía no está disponible.")
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+
+    def _finish_connection(self, provider: str, query: Mapping[str, str]) -> tuple[int, Any]:
+        """Supabase or Google sent the browser back. It has no key, but only someone with it could start this.
+
+        With a dashboard, the answer is (302, its address) instead of a JSON body.
+        """
+        if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.can_connect(provider):
+            raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+        code, message = "connected", "Cuenta conectada."
+        try:
+            self._accounts.finish(provider, query)
+        except ValueError as error:
+            log.warning("bad callback of %s: %s", provider, error)
+            code, message = "invalid_state", "El enlace para conectar no es válido. Empieza de nuevo."
+        except RuntimeError as error:
+            log.warning("could not connect %s: %s", provider, error)
+            code, message = explain(error, provider)
+        if self._dashboard_url:
+            return 302, f"{self._dashboard_url.rstrip('/')}/#/conectar?resultado={code}"
+        return (200 if code == "connected" else 400), {"code": code, "message": message}
+
+    def _change_connection(self, method: str, item_id: str, body: str | None) -> tuple[int, Any]:
+        if method == "DELETE" and item_id:
+            if not self._accounts.remove(item_id):
+                raise ApiError(404, "not_found", "No existe una cuenta conectada con ese identificador.")
+            return 204, None
+        provider, _, action = item_id.partition("/")
+        if method != "POST" or (provider, action) not in (
+                ("aws", ""), ("aws", "start"), ("supabase", "start"), ("firebase", "start")):
+            raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+        if not self._accounts.can_connect(provider):
+            raise ApiError(503, "not_configured", "Falta configurar este proveedor en el despliegue.")
+        if action == "start":
+            return 200, self._accounts.start(provider)
+        invalid = ApiError(400, "invalid_request", "Revisa el ARN del rol, el nombre y las regiones. Si pasó más de "
+                                                   "una hora desde que abriste el enlace, empieza de nuevo.")
+        request = _json(body)
+        if not isinstance(request, dict):
+            raise invalid
+        return 201, _ask(invalid, self._accounts.register_aws, request)
 
     def _change_rule(self, method: str, rule_id: str, body: str | None) -> tuple[int, Any]:
         sk = f"rule#{rule_id}"

@@ -20,6 +20,24 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   us-east-2), que ya trae SAM y tus permisos: clona el repositorio, cambia a la rama y corre lo de arriba.
 - Para recibir alertas agrega `"AlertEmail=<correo>"` a `--parameter-overrides` y confirma el correo que llega.
 - Al terminar, `ApiUrl` es el valor de `VITE_API_URL`. Compruébala con `curl <ApiUrl>/services`.
+- Para poder conectar cuentas de AWS, sube la plantilla del rol a un bucket S3 y agrega su dirección a
+  `--parameter-overrides` como `"ConnectTemplateUrl=https://<bucket>.s3.us-east-2.amazonaws.com/connect-role.yaml"`:
+  `aws s3 cp connect-role.yaml s3://<bucket>/connect-role.yaml`. Para conectar la misma cuenta dueña del bucket debería
+  bastar un objeto privado (falta comprobarlo); para cuentas ajenas el objeto tiene que ser de lectura pública.
+- Para poder conectar **Supabase y Firebase**, crea una aplicación OAuth en cada uno y agrega sus datos:
+
+  | | Supabase | Firebase |
+  |---|---|---|
+  | Dónde se crea | Organización → OAuth Apps | Google Cloud → APIs y servicios → Credenciales → ID de cliente OAuth (aplicación web) |
+  | Dirección de retorno | `<ApiUrl>/connections/supabase/callback` | `<ApiUrl>/connections/firebase/callback` |
+  | Permisos | Lectura de Projects y de Analytics | `firebase.readonly`, `monitoring.read` y `logging.read` |
+  | Parámetros | `SupabaseClientId`, `SupabaseClientSecret` | `FirebaseClientId`, `FirebaseClientSecret` |
+  | Si hay varios proyectos | `SupabaseProject=<ref>` | `FirebaseProject=<id>` |
+
+  En Google, activa las API de Firebase Management, Cloud Monitoring y Cloud Logging, y agrega como usuario de prueba la
+  cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
+- **Antes de conectar una cuenta a la demo:** sus servicios, métricas, costos del mes y registros (con datos sensibles
+  ocultos) quedan a la vista de cualquiera que tenga la URL.
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.
 
 La copia pública de la demo es una sola, `claudios-demo`, y la despliega el rol Plataforma desde la rama del hito.
@@ -31,6 +49,7 @@ La plantilla `connect-role.yaml` acepta el ARN del rol concreto de la aplicació
 podría detener una consulta en curso de la cuenta conectada. Esta diferencia respecto a la propuesta
 #28 requiere revisión con el responsable de Conexiones. La plantilla y la política de sesión no se
 han validado aún mediante despliegue real.
+
 ## Sin gastar dinero
 
 Despliega solo en una cuenta de AWS con el **plan Free**: según AWS no genera cobros mientras no se pase al plan Paid ni
