@@ -50,10 +50,10 @@ def _app(base_url: str) -> App:
                 name, workspace=workspace, base_url=base_url, http=Http(), secrets=boto3.client("secretsmanager"),
                 states=connector.DynamoDBOAuthStateStore(dynamo, cache), **settings)
     # One attempt and a short wait: the person is waiting, and API Gateway gives up at 30 s.
+    questions = int(os.environ["COPILOT_DAILY_QUESTIONS"])
     bedrock = boto3.client("bedrock-runtime", config=Config(connect_timeout=3, read_timeout=8,
                                                              retries={"total_max_attempts": 1}))
-    copilot = Assistant(bedrock, os.environ["COPILOT_MODEL"],
-                        DailyQuota(dynamo, cache, int(os.environ["COPILOT_DAILY_QUESTIONS"])))
+    copilot = Assistant(bedrock, os.environ["COPILOT_MODEL"], DailyQuota(dynamo, cache, questions)) if questions else None
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
                Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), copilot)
 

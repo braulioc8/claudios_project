@@ -63,8 +63,8 @@ class AssistantTest(unittest.TestCase):
 
     def found(self, turn=1):
         """What the lookup gave to the model."""
-        result = self.sent[turn]["messages"][-1]["content"][0]["toolResult"]
-        return result["status"], result["content"][0]["text"]
+        text = self.sent[turn]["messages"][-1]["content"][0]["toolResult"]["content"][0]["text"]
+        return ("error" if text.startswith("Error: ") else "success"), text
 
     def test_answers_from_our_api_and_says_it_is_an_example(self):
         self.script(looks_up("read_metrics", serviceId=LAMBDA, hours=24), says("<thinking>x</thinking>Lambda dio **7** errores."))
@@ -109,6 +109,14 @@ class AssistantTest(unittest.TestCase):
         self.assertEqual((status, body["code"]), (504, "too_long"))
         check("Error", body)
         self.stub.assert_no_pending_responses()
+
+    def test_too_many_lookups_at_once(self):
+        call = looks_up("list_alerts")[1][1]["toolUse"]
+        self.script(("tool_use", [{"toolUse": {**call, "toolUseId": f"id-{i}"}} for i in range(6)]), says("Listo."))
+        self.assertEqual(self.ask()[0], 200)
+        results = [block["toolResult"] for block in self.sent[1]["messages"][-1]["content"]]
+        self.assertEqual([r["toolUseId"] for r in results], [f"id-{i}" for i in range(6)])
+        self.assertEqual(["demasiadas" in r["content"][0]["text"] for r in results], [False] * 4 + [True] * 2)
 
     def test_what_cannot_be_answered(self):
         for question in ("", " ", None, "x" * 1001):
@@ -197,4 +205,3 @@ class QuotaTest(unittest.TestCase):
         self.assertEqual([quota.take() for _ in range(3)], [True, True, False])
         now[0] += 86400
         self.assertTrue(quota.take())
-        self.assertFalse(DailyQuota(dynamo, "cache", 0).take())

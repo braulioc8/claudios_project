@@ -214,7 +214,7 @@ acepta el mes en curso, porque AWS cobra cada periodo nuevo.
 
 - **Solo lee, y solo lo que ya es público.** La excepción son esos cuatro periodos de costo, que sin asistente piden la clave.
 - **No pide clave,** como las demás lecturas. Por eso tiene topes: preguntas por día entre todos (`CopilotDailyQuestions`,
-  200 si no se cambia; 0 lo apaga; al llegar responde 429), cinco vueltas al modelo y 600 tokens por respuesta.
+  200 si no se cambia; 0 lo apaga; al llegar responde 429), cinco vueltas al modelo, cuatro consultas por vuelta y 600 tokens por respuesta.
 - **Costo:** USD 0.06 por millón de tokens de entrada y 0.24 de salida. Cada pregunta deja en los registros sus tokens y su
   costo, nunca el texto. `compare_costs` puede sumar consultas a Cost Explorer (USD 0.01 cada una, en caché 6 horas).
 - **Sin cuentas conectadas,** la respuesta empieza con «Con datos de ejemplo:»; lo agrega el código, no el modelo.
@@ -225,4 +225,4 @@ acepta el mes en curso, porque AWS cobra cada periodo nuevo.
 PYTHONPATH=. python -m unittest discover -s backend/functions/copilot/tests -v
 ```
 
-El servidor local no tiene Bedrock: ahí responde 503.
+Sin Bedrock (apagado o en el servidor local) responde 503. Si falla, los registros dicen `bedrock failed: <código>`.

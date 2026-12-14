@@ -17,7 +17,7 @@ from .tools import SPECS, TEAM_TIME, BadCall, Tools
 log = logging.getLogger(__name__)
 log.setLevel(logging.INFO)   # Lambda drops INFO by default, and the cost of each question is logged at that level
 
-MAX_QUESTION, MAX_ROUNDS, MAX_TOKENS, MAX_RESULT = 1000, 5, 600, 12000
+MAX_QUESTION, MAX_ROUNDS, MAX_LOOKUPS, MAX_TOKENS, MAX_RESULT = 1000, 5, 4, 600, 12000   # lookups: per round
 SECONDS = 16   # to start the last call to the model: with its 8 s limit, it ends before the function does
 USD_PER_MILLION = {"amazon.nova-lite-v1:0": (0.06, 0.24)}   # input, output; us-east-2, 2026-12-11
 
@@ -52,8 +52,6 @@ class DailyQuota:
         self._client, self._table, self._limit, self._clock = client, table, limit, clock
 
     def take(self) -> bool:
-        if self._limit < 1:
-            return False
         now = datetime.fromtimestamp(self._clock(), timezone.utc)
         try:
             self._client.update_item(
@@ -66,6 +64,11 @@ class DailyQuota:
         except self._client.exceptions.ConditionalCheckFailedException:
             return False
         return True
+
+
+def _error(message: str) -> dict[str, Any]:
+    # Said in the text: `status` is documented only for some models.
+    return {"content": [{"text": f"Error: {message}"}]}
 
 
 def _plain(text: str) -> str:
@@ -123,9 +126,13 @@ class Assistant:
                 return text
             messages.append({"role": "assistant", "content": content})
             results = []
-            for call in (block["toolUse"] for block in content if "toolUse" in block):
-                lookups.append(call["name"] if call["name"].isidentifier() else "unknown")
-                results.append({"toolResult": {"toolUseId": call["toolUseId"], **self._look_up(tools, call, explain)}})
+            for i, call in enumerate(block["toolUse"] for block in content if "toolUse" in block):
+                if i < MAX_LOOKUPS:
+                    lookups.append(call["name"])
+                    result = self._look_up(tools, call, explain)
+                else:   # every request needs its answer, or Bedrock rejects the conversation
+                    result = _error("Son demasiadas consultas a la vez. Pide solo las necesarias.")
+                results.append({"toolResult": {"toolUseId": call["toolUseId"], **result}})
             messages.append({"role": "user", "content": results})
         raise CopilotError(504, "too_long", "La pregunta necesitó demasiados datos. Prueba con una más concreta.")
 
@@ -149,12 +156,12 @@ class Assistant:
         try:
             found = json.dumps(tools.run(call["name"], call["input"]), ensure_ascii=False, separators=(",", ":"))
         except BadCall as error:
-            return {"content": [{"text": str(error)}], "status": "error"}
+            return _error(str(error))
         except Exception as error:
             message = explain(error)
             if message is None:
                 raise
-            return {"content": [{"text": message}], "status": "error"}
+            return _error(message)
         if len(found) > MAX_RESULT:
             found = found[:MAX_RESULT] + " … (recortado: hay más datos que no ves)"
-        return {"content": [{"text": found}], "status": "success"}
+        return {"content": [{"text": found}]}
