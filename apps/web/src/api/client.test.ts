@@ -67,6 +67,7 @@ describe('api client', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 501 }))
     const api = createApi('https://api.example.test', fetchMock, () => TEAM_KEY)
     await expect(api.simulate('lambda-errors')).rejects.toMatchObject({ name: 'ApiError', status: 501, code: 'not_implemented', message: body.message })
+  })
   it('demo: the pinned widgets start from the fixture and what you save lasts only for that client', async () => {
     const api = createApi('')
     expect(await api.dashboard()).toEqual(fixtures.dashboard)
@@ -202,21 +203,6 @@ describe('POST /simulate', () => {
   it('without a key nothing is sent, and the error says where to type it', async () => {
     const fetchMock = answer(started, 202)
     const err = await createApi('https://api.example.test', fetchMock, () => '').simulate('lambda-errors').catch((e) => e)
-describe('PUT /dashboard and the team key', () => {
-  const body = { widgets: [{ id: 'w1', title: 'Errores', kind: 'metric' }] }
-  const answer = (payload: unknown, status: number) => vi.fn().mockResolvedValue(new Response(JSON.stringify(payload), { status }))
-  const sentInit = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls[0][1] as { method: string; headers: Record<string, string>; body: string }
-
-  it('sends the team key in x-claudios-key, never in the URL', async () => {
-    const fetchMock = answer(body, 200)
-    expect(await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never)).toEqual(body)
-    expect(sentInit(fetchMock).method).toBe('PUT')
-    expect(sentInit(fetchMock).headers['x-claudios-key']).toBe(TEAM_KEY)
-    expect(fetchMock.mock.calls[0][0]).not.toContain(TEAM_KEY)
-  })
-  it('without a key nothing is sent, and the error says where to type it', async () => {
-    const fetchMock = answer(body, 200)
-    const err = await createApi('https://api.example.test', fetchMock, () => '').saveDashboard(body as never).catch((e) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ status: 401, code: 'team_key_missing' })
     expect(err.message).toContain('Conectar cuentas')
@@ -225,7 +211,6 @@ describe('PUT /dashboard and the team key', () => {
   it('a wrong key (401 from the API) says the key is wrong and never repeats it', async () => {
     const fetchMock = answer({ code: 'unauthorized', message: 'Esta acción necesita la clave del equipo.' }, 401)
     const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
-    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never).catch((e) => e)
     expect(err).toMatchObject({ status: 401, code: 'unauthorized' })
     expect(err.message).toContain('no es correcta')
     expect(err.message).not.toContain(TEAM_KEY)
@@ -263,6 +248,36 @@ describe('PUT /dashboard and the team key', () => {
     const body = { code, message: `Mensaje de la API para ${status}.` }
     const err = await createApi('https://api.example.test', answer(body, status), () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
     expect(err).toMatchObject({ status, code, message: body.message })
+  })
+})
+
+describe('PUT /dashboard and the team key', () => {
+  const body = { widgets: [{ id: 'w1', title: 'Errores', kind: 'metric' }] }
+  const answer = (payload: unknown, status: number) => vi.fn().mockResolvedValue(new Response(JSON.stringify(payload), { status }))
+  const sentInit = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls[0][1] as { method: string; headers: Record<string, string>; body: string }
+
+  it('sends the team key in x-claudios-key, never in the URL', async () => {
+    const fetchMock = answer(body, 200)
+    expect(await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never)).toEqual(body)
+    expect(sentInit(fetchMock).method).toBe('PUT')
+    expect(sentInit(fetchMock).headers['x-claudios-key']).toBe(TEAM_KEY)
+    expect(fetchMock.mock.calls[0][0]).not.toContain(TEAM_KEY)
+  })
+  it('without a key nothing is sent, and the error says where to type it', async () => {
+    const fetchMock = answer(body, 200)
+    const err = await createApi('https://api.example.test', fetchMock, () => '').saveDashboard(body as never).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 401, code: 'team_key_missing' })
+    expect(err.message).toContain('Conectar cuentas')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('a wrong key (401 from the API) says the key is wrong and never repeats it', async () => {
+    const fetchMock = answer({ code: 'unauthorized', message: 'Esta acción necesita la clave del equipo.' }, 401)
+    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never).catch((e) => e)
+    expect(err).toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(err.message).toContain('no es correcta')
+    expect(err.message).not.toContain(TEAM_KEY)
+  })
   it('reading the dashboard needs no key and does not send it', async () => {
     const fetchMock = answer(body, 200)
     await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).dashboard()
