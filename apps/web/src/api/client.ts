@@ -3,10 +3,8 @@ import { parseInstant } from '../lib/instant'
 import { teamKey } from '../lib/teamKey'
 import { fixtures } from './fixtures'
 import type {
-  AlertEvent, AlertRule, AwsConnectionRequest, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry,
-  MetricDescriptor, MetricQuery, Provider, Scenario, Series, Service, SimulationStarted,
   AlertEvent, AlertRule, AwsConnectionRequest, Connection, ConnectStart, CopilotAnswer, CostItem, Dashboard, LogEntry,
-  MetricDescriptor, MetricQuery, Provider, Series, Service,
+  MetricDescriptor, MetricQuery, Provider, Scenario, Series, Service, SimulationStarted,
 } from './types'
 
 /** An error answer from the API (shape `Error` in the contract) or a failed request. */
@@ -35,6 +33,10 @@ export interface Api {
   copilot(question: string): Promise<CopilotAnswer>
   /** Starts a small incident in the team's own demo account. The alert then shows up in `alerts()`. */
   simulate(scenario: Scenario): Promise<SimulationStarted>
+  /** The widgets this workspace pinned to its dashboard. */
+  dashboard(): Promise<Dashboard>
+  /** Replaces the pinned widgets with the given list (the contract has no per-widget route). */
+  saveDashboard(dashboard: Dashboard): Promise<Dashboard>
 }
 
 /** In demo mode there is no backend: a made-up alert appears this long after the incident starts. */
@@ -77,10 +79,6 @@ export function parseSimulationStarted(raw: unknown, requested: Scenario): Simul
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<SimulationStarted>
   if (body.scenario !== requested || Number.isNaN(parseInstant(body.startedAt))) throw new ApiError(502, 'bad_response', NOT_CONFIRMED)
   return { scenario: body.scenario, startedAt: body.startedAt as string }
-  /** The widgets this workspace pinned to its dashboard. */
-  dashboard(): Promise<Dashboard>
-  /** Replaces the pinned widgets with the given list (the contract has no per-widget route). */
-  saveDashboard(dashboard: Dashboard): Promise<Dashboard>
 }
 
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
@@ -106,6 +104,7 @@ function demoApi(alertDelayMs: number): Api {
       const startedAt = new Date().toISOString()
       setTimeout(() => simulated.unshift(demoAlert(scenario, new Date().toISOString())), alertDelayMs)
       return wait<SimulationStarted>({ scenario, startedAt })
+    },
     dashboard: () => wait(dashboard),
     saveDashboard: (d) => {
       dashboard = structuredClone(d)
