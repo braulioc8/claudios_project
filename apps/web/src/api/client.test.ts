@@ -37,3 +37,92 @@ describe('api client', () => {
     expect(err.message).toContain('502')
   })
 })
+
+describe('writes and the team key', () => {
+  const KEY = 'k-test-123'
+  const request = { roleArn: 'arn:aws:iam::123456789012:role/claudios-readonly', externalId: 'e'.repeat(40), name: 'Mi cuenta', regions: ['us-east-2'] }
+  const answer = (body: unknown, status = 200) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }))
+  const sentHeaders = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls[0][1].headers as Record<string, string>
+
+  it('a write sends the key in x-claudios-key, never in the URL', async () => {
+    const fetchMock = answer({ id: 'aws-1', provider: 'aws', name: 'Mi cuenta', status: 'connected' }, 201)
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    const connection = await api.registerAwsConnection(request)
+    expect(connection.status).toBe('connected')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.example.test/connections/aws')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual(request)
+    expect(sentHeaders(fetchMock)['x-claudios-key']).toBe(KEY)
+    expect(url).not.toContain(KEY)
+  })
+  it('starting an AWS connection is a write too', async () => {
+    const fetchMock = answer({ kind: 'cloudformation', url: 'https://console.aws.amazon.com/cloudformation/home', externalId: request.externalId })
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    expect((await api.startConnection('aws')).kind).toBe('cloudformation')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.test/connections/aws/start')
+    expect(sentHeaders(fetchMock)['x-claudios-key']).toBe(KEY)
+  })
+  it('reads never carry the key', async () => {
+    const fetchMock = answer([])
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    await api.services()
+    expect(sentHeaders(fetchMock)).not.toHaveProperty('x-claudios-key')
+  })
+  it('POST /metrics/query is a read: it works without a key and does not send it', async () => {
+    const fetchMock = answer([])
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    await api.queryMetrics({ refs: [], from: '2026-12-13T00:00:00Z', to: '2026-12-13T01:00:00Z', periodSeconds: 300 })
+    expect(sentHeaders(fetchMock)).not.toHaveProperty('x-claudios-key')
+    const noKey = answer([])
+    await createApi('https://api.example.test', noKey, () => '').queryMetrics({ refs: [], from: '2026-12-13T00:00:00Z', to: '2026-12-13T01:00:00Z', periodSeconds: 300 })
+    expect(noKey).toHaveBeenCalledOnce()
+  })
+  it('without a key a write is not sent, and the error says where to type it', async () => {
+    const fetchMock = answer({})
+    const api = createApi('https://api.example.test', fetchMock, () => '')
+    const err = await api.registerAwsConnection(request).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 401, code: 'team_key_missing' })
+    expect(err.message).toContain('Conectar cuentas')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('a 401 with a key we sent means the key is wrong, and the message never repeats it', async () => {
+    const fetchMock = answer({ code: 'unauthorized', message: 'Esta acción necesita la clave del equipo.' }, 401)
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    const err = await api.registerAwsConnection(request).catch((e) => e)
+    expect(err).toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(err.message).toContain('no es correcta')
+    expect(err.message).not.toContain(KEY)
+  })
+  it('a 401 on a read keeps the API message: no key was sent, so we cannot say the key is wrong', async () => {
+    const fetchMock = answer({ code: 'unauthorized', message: 'Sin acceso.' }, 401)
+    const err = await createApi('https://api.example.test', fetchMock, () => KEY).services().catch((e) => e)
+    expect(err).toMatchObject({ status: 401, message: 'Sin acceso.' })
+  })
+  it('registering shows the API message for a bad role or an expired link (400) and for a provider not configured (503)', async () => {
+    const bad = { code: 'invalid_request', message: 'Revisa el ARN del rol, el nombre y las regiones. Si pasó más de una hora desde que abriste el enlace, empieza de nuevo.' }
+    await expect(createApi('https://api.example.test', answer(bad, 400), () => KEY).registerAwsConnection(request))
+      .rejects.toMatchObject({ status: 400, code: 'invalid_request', message: bad.message })
+    const off = { code: 'not_configured', message: 'Falta configurar este proveedor en el despliegue.' }
+    await expect(createApi('https://api.example.test', answer(off, 503), () => KEY).registerAwsConnection(request))
+      .rejects.toMatchObject({ status: 503, code: 'not_configured', message: off.message })
+  })
+  it('a network failure reaches the caller as it is (the screen words it)', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    const api = createApi('https://api.example.test', fetchMock, () => KEY)
+    await expect(api.registerAwsConnection(request)).rejects.toBeInstanceOf(TypeError)
+  })
+  it('demo mode: AWS starts with an example link and registering adds an example account, with no request and no key', async () => {
+    const api = createApi('')
+    const start = await api.startConnection('aws')
+    expect(start).toMatchObject({ kind: 'cloudformation' })
+    expect(start.externalId).toBeTruthy()
+    const before = (await api.connections()).length
+    const connection = await api.registerAwsConnection(request)
+    expect(connection).toMatchObject({ provider: 'aws', name: 'Mi cuenta', status: 'connected', regions: ['us-east-2'] })
+    expect((await api.connections()).length).toBe(before + 1)
+    expect((await createApi('').connections()).length).toBe(before)   // another page load starts clean
+  })
+})
+

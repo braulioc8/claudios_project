@@ -1,7 +1,8 @@
+import { teamKey } from '../lib/teamKey'
 import { fixtures } from './fixtures'
 import type {
-  AlertEvent, AlertRule, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry, MetricDescriptor,
-  MetricQuery, Provider, Series, Service,
+  AlertEvent, AlertRule, AwsConnectionRequest, Connection, ConnectStart, CopilotAnswer, CostItem, LogEntry,
+  MetricDescriptor, MetricQuery, Provider, Series, Service,
 } from './types'
 
 /** An error answer from the API (shape `Error` in the contract) or a failed request. */
@@ -25,6 +26,8 @@ export interface Api {
   alerts(): Promise<AlertEvent[]>
   createAlertRule(rule: AlertRule): Promise<AlertRule>
   startConnection(provider: Provider): Promise<ConnectStart>
+  /** After the person created the AWS role stack: registers the account (`POST /connections/aws`). */
+  registerAwsConnection(request: AwsConnectionRequest): Promise<Connection>
   copilot(question: string): Promise<CopilotAnswer>
 }
 
@@ -33,9 +36,10 @@ const sameRef = (a: { connectionId: string; service: string; metric: string }, b
 
 function demoApi(): Api {
   const wait = <T,>(value: T) => Promise.resolve(structuredClone(value))
+  const registered: Connection[] = []   // accounts "connected" in this demo page; gone on reload
   return {
     mode: 'demo',
-    connections: () => wait(fixtures.connections),
+    connections: () => wait([...fixtures.connections, ...registered]),
     services: () => wait(fixtures.services),
     serviceMetrics: (s) => wait(fixtures.serviceMetrics.filter((m) => m.ref.service === s.key && m.ref.connectionId === s.connectionId)),
     queryMetrics: (q) => wait(fixtures.metricsQuery.filter((s) => q.refs.some((r) => sameRef(r, s.ref)))),
@@ -44,7 +48,20 @@ function demoApi(): Api {
     alertRules: () => wait(fixtures.alertRules),
     alerts: () => wait(fixtures.alerts),
     createAlertRule: (rule) => wait({ ...rule, id: `rule-demo-${Date.now()}` }),
-    startConnection: () => wait<ConnectStart>({ kind: 'oauth', url: 'https://example.invalid/demo' }),
+    startConnection: (provider) =>
+      wait<ConnectStart>(
+        provider === 'aws'
+          ? { kind: 'cloudformation', url: 'https://example.invalid/demo', externalId: 'demo-external-id-000000000000000000' }
+          : { kind: 'oauth', url: 'https://example.invalid/demo' },
+      ),
+    registerAwsConnection: (request) => {
+      const connection: Connection = {
+        id: `aws-demo-${registered.length + 1}`, provider: 'aws', name: request.name ?? 'AWS', status: 'connected',
+        regions: request.regions, lastSyncAt: new Date().toISOString(),
+      }
+      registered.push(connection)
+      return wait(connection)
+    },
     copilot: () =>
       wait<CopilotAnswer>({
         answer:
@@ -54,12 +71,21 @@ function demoApi(): Api {
   }
 }
 
-export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
+/** POST routes that only read: the API does not ask for the team key there (`POST /metrics/query`). */
+const READS_BY_POST = new Set(['/metrics/query'])
+
+export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => fetch(...a), getKey: () => string = teamKey.get): Api {
   const base = baseUrl.trim().replace(/\/$/, '')
   if (!base) return demoApi()
 
   async function call<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetchImpl(base + path, { headers: { 'Content-Type': 'application/json' }, ...init })
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    // Every change asks for the team key. Without one we do not send a request we know the API will refuse.
+    const writes = (init?.method ?? 'GET').toUpperCase() !== 'GET' && !READS_BY_POST.has(path.split('?')[0])
+    const key = writes ? getKey() : ''
+    if (writes && !key) throw new ApiError(401, 'team_key_missing', 'Esta acción necesita la clave del equipo. Escríbela en la pantalla «Conectar cuentas», en «Clave del equipo».')
+    if (key) headers['x-claudios-key'] = key
+    const res = await fetchImpl(base + path, { ...init, headers })
     if (!res.ok) {
       let code = `http_${res.status}`
       let message = `La API respondió ${res.status}.`
@@ -70,6 +96,8 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
       } catch {
         /* the body was not JSON: keep the generic message */
       }
+      // The API answers 401 both for no key and for a wrong one; we know we sent one, so this one is wrong.
+      if (res.status === 401 && key) message = 'La clave del equipo no es correcta. Revísala en la pantalla «Conectar cuentas», en «Clave del equipo».'
       throw new ApiError(res.status, code, message)
     }
     return (res.status === 204 ? undefined : await res.json()) as T
@@ -88,6 +116,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
     alerts: () => call('/alerts'),
     createAlertRule: (rule) => call('/alert-rules', post(rule)),
     startConnection: (p) => call(`/connections/${p}/start`, { method: 'POST' }),
+    registerAwsConnection: (request) => call('/connections/aws', post(request)),
     copilot: (question) => call('/copilot', post({ question })),
   }
 }
