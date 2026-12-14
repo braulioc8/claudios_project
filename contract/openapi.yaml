@@ -296,7 +296,7 @@ components:
       properties:
         op: { type: string, enum: [gt, lt] }
         value: { type: number }
-        windowMinutes: { type: integer, minimum: 1 }
+        windowMinutes: { type: integer, minimum: 1, maximum: 1500 }
     AlertTarget:
       oneOf:
         - type: object
@@ -315,10 +315,15 @@ components:
       required: [name, target, threshold, notify, enabled]
       properties:
         id: { type: string }
-        name: { type: string }
+        name: { type: string, maxLength: 100 }
         target: { $ref: "#/components/schemas/AlertTarget" }
         threshold: { $ref: "#/components/schemas/Threshold" }
-        notify: { type: array, items: { type: string, format: email } }
+        notify:
+          type: array
+          description: Empty disables email for this rule. When set, the single recipient must match the stack's configured AlertEmail and confirm the SNS subscription.
+          maxItems: 1
+          uniqueItems: true
+          items: { type: string, format: email }
         enabled: { type: boolean }
     AlertEvent:
       type: object

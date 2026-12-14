@@ -11,15 +11,17 @@ class RedactionTests(unittest.TestCase):
 
     def test_structured_and_unstructured_secrets_are_hidden(self):
         fake_aws_key = "AKIA" + "X" * 16
+        fake_google_oauth_token = "ya29." + "g" * 40
         source = (
             'ERROR password="two words" token=very-private-value '
             'Authorization: Bearer header.payload.signature '
-            f'email=person@example.org {fake_aws_key} eyJabc.eyJdef.signature'
+            f'email=person@example.org {fake_aws_key} eyJabc.eyJdef.signature {fake_google_oauth_token}'
         )
         redacted = redact_message(source)
         for secret in (
             "two words", "very-private-value", "header.payload.signature",
             "person@example.org", fake_aws_key, "eyJabc.eyJdef.signature",
+            fake_google_oauth_token,
         ):
             self.assertNotIn(secret, redacted)
         self.assertIn("password=\"[redacted]\"", redacted)

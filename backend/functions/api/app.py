@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping
 from . import validation
 from .accounts import Accounts, explain
 from .store import Store
+from backend.shared.redaction import redact_message
 
 log = logging.getLogger(__name__)
 
@@ -69,11 +70,12 @@ def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any)
 
 
 class App:
-    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "") -> None:
+    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "",
+                 alert_email: str | None = None) -> None:
         if not write_key:
             raise ValueError("a write key is required")
-        self._store, self._key, self._accounts, self._dashboard_url = \
-            store, write_key, accounts, dashboard_url
+        self._store, self._key, self._accounts, self._dashboard_url, self._alert_email = \
+            store, write_key, accounts, dashboard_url, alert_email
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None) -> tuple[int, Any]:
@@ -114,7 +116,12 @@ class App:
         if path == "alert-rules":
             rules = self._store.list("rule#") or ([] if connected else fixture("alert-rules"))
             # Anyone can read the API: people's addresses are only shown to the team.
-            return rules if authorized else [{**rule, "notify": []} for rule in rules]
+            return [
+                {**rule,
+                 "name": redact_message(rule["name"]) if isinstance(rule.get("name"), str) else "Regla",
+                 **({} if authorized else {"notify": []})}
+                for rule in rules
+            ]
         if path == "alerts":
             from .alerts import read_alerts
             return read_alerts(self._store, query, connected=bool(connected), demo_events=fixture("alerts"))
@@ -175,7 +182,7 @@ class App:
             self._store.put("dashboard", saved)
             return 200, saved
         if (method, path) == ("POST", "alert-rules"):
-            rule = {"id": f"rule-{uuid.uuid4().hex}", **validation.alert_rule(_json(body))}
+            rule = {"id": f"rule-{uuid.uuid4().hex}", **self._validated_alert_rule(_json(body))}
             self._store.put(f"rule#{rule['id']}", rule)
             return 201, rule
         if root == "alert-rules" and item_id and method in ("PUT", "DELETE"):
@@ -233,8 +240,19 @@ class App:
             if not self._store.delete(sk):
                 raise missing
             return 204, None
-        rule = {"id": rule_id, **validation.alert_rule(_json(body))}
+        rule = {"id": rule_id, **self._validated_alert_rule(_json(body))}
         if self._store.get(sk) is None:
             raise missing
         self._store.put(sk, rule)
         return 200, rule
+
+    def _validated_alert_rule(self, body: Any) -> dict[str, Any]:
+        rule = validation.alert_rule(body)
+        recipients = [address.strip().casefold() for address in rule["notify"]]
+        if len(recipients) > 1 or len(set(recipients)) != len(recipients):
+            raise validation.Invalid("notify admite como máximo un correo único.")
+        if self._alert_email is not None:
+            configured = self._alert_email.strip().casefold()
+            if recipients and (not configured or recipients[0] != configured):
+                raise validation.Invalid("notify debe coincidir con el correo configurado para esta pila.")
+        return rule

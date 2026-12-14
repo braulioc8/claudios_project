@@ -7,6 +7,8 @@ import math
 import re
 from typing import Any, Mapping, Protocol
 
+MAX_SUBSCRIPTION_PAGES = 10
+
 
 class OutboxStore(Protocol):
     def pending_notifications_for(self, scope: str, *, now_epoch: int,
@@ -60,7 +62,8 @@ def _subscription_status(sns: Any, topic_arn: str, recipients: list[str]) -> str
     request: dict[str, Any] = {"TopicArn": topic_arn}
     confirmed: set[str] = set()
     pending: set[str] = set()
-    while True:
+    seen_tokens: set[str] = set()
+    for _ in range(MAX_SUBSCRIPTION_PAGES):
         response = sns.list_subscriptions_by_topic(**request)
         for item in response.get("Subscriptions", []):
             endpoint = item.get("Endpoint")
@@ -74,7 +77,12 @@ def _subscription_status(sns: Any, topic_arn: str, recipients: list[str]) -> str
         token = response.get("NextToken")
         if not token:
             break
+        if not isinstance(token, str) or token in seen_tokens:
+            return "unverifiable"
+        seen_tokens.add(token)
         request["NextToken"] = token
+    else:
+        return "unverifiable"
     subscribed = confirmed | pending
     if not subscribed or not subscribed.issubset(requested) or not requested.issubset(subscribed):
         return "missing" if not subscribed else "mismatch"
@@ -126,7 +134,8 @@ def dispatch_notifications(store: OutboxStore, sns: Any, *, scope: str, topic_ar
             totals["failed"] += 1
             try:
                 delay = store.retry_notification(claim, now_epoch=now_epoch, error_code="invalid_outbox")
-                log.error("alert outbox record is invalid", extra={"scope": scope, "retryDelaySeconds": delay})
+                log.error("alert outbox record is invalid",
+                          extra={"scope": scope, "retryDelaySeconds": delay, "terminal": delay == 0})
             except Exception:
                 log.error("alert outbox recovery failed", extra={"scope": scope, "reason": "storage_error"})
             continue
@@ -155,6 +164,17 @@ def dispatch_notifications(store: OutboxStore, sns: Any, *, scope: str, topic_ar
             continue
 
         addresses = payload.get("notify", [])
+        if addresses == []:
+            try:
+                store.mark_notification(claim, status="suppressed", now_epoch=now_epoch)
+                totals["suppressed"] += 1
+                log.info("alert email suppressed because no recipient is configured",
+                         extra={"scope": scope, "ruleId": rule_id})
+            except Exception:
+                totals["failed"] += 1
+                log.error("alert outbox suppression failed", extra={"scope": scope, "ruleId": rule_id,
+                                                                    "reason": "storage_error"})
+            continue
         if not isinstance(addresses, list) or not all(isinstance(value, str) for value in addresses):
             try:
                 store.mark_notification(claim, status="suppressed", now_epoch=now_epoch)
@@ -176,15 +196,26 @@ def dispatch_notifications(store: OutboxStore, sns: Any, *, scope: str, topic_ar
             if subscription == "pending":
                 delay = store.retry_notification(claim, now_epoch=now_epoch,
                                                  error_code="recipient_unconfirmed")
-                totals["deferred"] += 1
+                totals["deferred" if delay else "failed"] += 1
                 log.warning("alert email subscription is awaiting confirmation",
-                            extra={"scope": scope, "ruleId": rule_id, "retryDelaySeconds": delay})
+                            extra={"scope": scope, "ruleId": rule_id, "retryDelaySeconds": delay,
+                                   "terminal": delay == 0})
+                continue
+            if subscription == "unverifiable":
+                delay = store.retry_notification(claim, now_epoch=now_epoch,
+                                                 error_code="recipient_unverifiable")
+                totals["deferred" if delay else "failed"] += 1
+                log.warning("alert email subscriptions could not be verified",
+                            extra={"scope": scope, "ruleId": rule_id, "retryDelaySeconds": delay,
+                                   "terminal": delay == 0})
                 continue
             if subscription != "confirmed":
-                store.mark_notification(claim, status="suppressed", now_epoch=now_epoch)
-                totals["suppressed"] += 1
+                delay = store.retry_notification(claim, now_epoch=now_epoch,
+                                                 error_code=f"recipient_{subscription}")
+                totals["deferred" if delay else "failed"] += 1
                 log.warning("alert recipients do not match confirmed topic subscriptions",
-                            extra={"scope": scope, "ruleId": rule_id, "reason": subscription})
+                            extra={"scope": scope, "ruleId": rule_id, "reason": subscription,
+                                   "retryDelaySeconds": delay, "terminal": delay == 0})
                 continue
             subject = "Claudios: alerta activa" if event.get("state") == "firing" else "Claudios: alerta resuelta"
             message = event["message"][:8000]
@@ -202,7 +233,7 @@ def dispatch_notifications(store: OutboxStore, sns: Any, *, scope: str, topic_ar
                 delay = store.retry_notification(claim, now_epoch=now_epoch, error_code=error_code)
                 log.error("alert email delivery failed",
                           extra={"scope": scope, "ruleId": rule_id, "errorCode": error_code,
-                                 "retryDelaySeconds": delay})
+                                 "retryDelaySeconds": delay, "terminal": delay == 0})
             except Exception:
                 log.error("alert outbox retry could not be recorded",
                           extra={"scope": scope, "ruleId": rule_id, "reason": "storage_error"})

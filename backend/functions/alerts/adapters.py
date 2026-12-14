@@ -7,6 +7,13 @@ from typing import Any, Mapping
 from .integration import RuleSnapshot
 
 
+MAX_ALERT_WINDOW_MINUTES = 1500
+
+
+class InvalidMetricWindow(ValueError):
+    """An alert metric window is outside the supported provider-query range."""
+
+
 def _utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset() is None:
@@ -25,6 +32,11 @@ class AccountsMetricSource:
         ref = target.get("ref") if isinstance(target, Mapping) else None
         if not isinstance(ref, Mapping):
             return [], "end"
+        threshold = snapshot.rule.get("threshold")
+        window = threshold.get("windowMinutes") if isinstance(threshold, Mapping) else None
+        if type(window) is not int or not 1 <= window <= MAX_ALERT_WINDOW_MINUTES:
+            raise InvalidMetricWindow("alert metric window must be between 1 and 1500 minutes")
+
         connection_id = ref.get("connectionId")
         connections = self._accounts.connections()
         connection = next((item for item in connections if item.get("id") == connection_id), None)
@@ -39,10 +51,6 @@ class AccountsMetricSource:
         if provider not in ("aws", "firebase"):
             return [], "end"
 
-        threshold = snapshot.rule.get("threshold")
-        window = threshold.get("windowMinutes") if isinstance(threshold, Mapping) else None
-        if not isinstance(window, int) or isinstance(window, bool) or window < 1:
-            return [], "end"
         end = _utc(at)
         start = end - timedelta(minutes=window)
         series = self._accounts.query([connection], [dict(ref)], start, end, window * 60)

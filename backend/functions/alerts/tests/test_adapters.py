@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 import unittest
 from unittest.mock import Mock
 
-from backend.functions.alerts.adapters import AccountsCostSource, AccountsMetricSource
+from backend.functions.alerts.adapters import AccountsCostSource, AccountsMetricSource, InvalidMetricWindow
 from backend.functions.alerts.integration import RuleSnapshot
 
 
@@ -55,6 +55,27 @@ class AccountsMetricSourceTests(unittest.TestCase):
 
         self.assertEqual(result, ([], "end"))
         accounts.query.assert_not_called()
+
+    def test_invalid_or_oversized_metric_windows_fail_before_provider_query(self):
+        accounts = Mock()
+        source = AccountsMetricSource(accounts)
+        for window in (0, 1501, True, 1.5):
+            with self.subTest(window=window), self.assertRaises(InvalidMetricWindow):
+                source.query(snapshot({"kind": "metric", "ref": REF}, window=window), at=AT)
+        accounts.connections.assert_not_called()
+        accounts.query.assert_not_called()
+
+    def test_maximum_metric_window_is_allowed(self):
+        connection = {"id": "aws-1", "provider": "aws", "status": "connected"}
+        accounts = Mock()
+        accounts.connections.return_value = [connection]
+        accounts.query.return_value = [{"ref": REF}]
+
+        result, convention = AccountsMetricSource(accounts).query(
+            snapshot({"kind": "metric", "ref": REF}, window=1500), at=AT)
+
+        self.assertEqual((result, convention), (accounts.query.return_value, "start"))
+        self.assertEqual(accounts.query.call_args.args[4], 90000)
 
     def test_removed_connection_is_unavailable_and_does_not_query_other_accounts(self):
         accounts = Mock()

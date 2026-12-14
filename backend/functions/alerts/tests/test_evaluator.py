@@ -72,10 +72,13 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_events_only_on_transitions(self):
         assessments = self.evaluate()
+        self.rules[0]["name"] = "AWS errors for alice@example.com"
         events = build_events(self.rules, assessments, {}, at=self.at)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["state"], "firing")
         self.assertIn("demostración", events[0]["message"])
+        self.assertNotIn("alice@example.com", events[0]["message"])
+        self.assertIn("[redacted]", events[0]["message"])
         self.assertEqual(events, build_events(self.rules, assessments, {}, at=self.at))
         self.assertEqual(build_events(self.rules, assessments, {("rule-1", "demo"): "firing"}, at=self.at), [])
         self.rules[0]["threshold"]["value"] = 6

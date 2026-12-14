@@ -10,6 +10,9 @@ import uuid
 
 from .integration import RuleSnapshot, StateSnapshot
 
+OUTBOX_DUE_INDEX = "AlertOutboxDueIndex"
+MAX_NOTIFICATION_ATTEMPTS = 8
+
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -23,6 +26,12 @@ def _workspace_key(workspace: str) -> dict[str, dict[str, str]]:
 
 def _attr(item: Mapping[str, Any], name: str, kind: str = "S") -> Any:
     return item.get(name, {}).get(kind)
+
+
+def _outbox_partition(scope: str, status: str) -> str:
+    if status not in ("pending", "sending"):
+        raise ValueError("invalid outbox index status")
+    return f"{_workspace_key(scope)['pk']['S']}#{status}"
 
 
 class DynamoRuleSource:
@@ -166,7 +175,9 @@ class DynamoAlertStore:
                              "payload": {"S": _json({"event": dict(event), "notify": recipients,
                                                      "origin": origin, "ruleName": rule.rule.get("name", "")})},
                              "status": {"S": "pending"}, "attempts": {"N": "0"},
-                             "nextAttemptAt": {"N": str(now_epoch)}},
+                             "nextAttemptAt": {"N": str(now_epoch)},
+                             "outboxPartition": {"S": _outbox_partition(rule.scope, "pending")},
+                             "outboxDueAt": {"N": str(now_epoch)}},
                     "ConditionExpression": "attribute_not_exists(pk)",
                 }},
             ])
@@ -182,39 +193,48 @@ class DynamoAlertStore:
     def pending_notifications_for(self, scope: str, *, now_epoch: int, limit: int = 25) -> list[dict[str, Any]]:
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be a positive integer")
-        request: dict[str, Any] = {
-            "TableName": self._table,
-            "KeyConditionExpression": "pk = :pk AND begins_with(sk, :prefix)",
-            "FilterExpression": "(#status = :pending AND nextAttemptAt <= :now) OR (#status = :sending AND leaseUntil <= :now)",
-            "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk", "#status": "status"},
-            "ExpressionAttributeValues": {":pk": _workspace_key(scope)["pk"], ":prefix": {"S": "alert-outbox#"},
-                                          ":pending": {"S": "pending"}, ":sending": {"S": "sending"},
-                                          ":now": {"N": str(now_epoch)}},
-            "ProjectionExpression": "#pk, #sk, payload, #status, attempts, nextAttemptAt, leaseUntil",
-            "ConsistentRead": True,
-            "Limit": max(1, min(int(limit), 25)),
-        }
-        return self._pending_notifications_for(scope, request, limit)
-
-    def _pending_notifications_for(self, scope: str, request: dict[str, Any], limit: int) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
+        result_limit = int(limit)
+        page_limit = min(result_limit, 25)
+        ready: list[tuple[int, str, dict[str, Any]]] = []
         try:
-            while len(items) < limit:
-                response = self._client.query(**request)
-                for item in response.get("Items", []):
-                    try:
-                        payload = json.loads(_attr(item, "payload"))
-                    except (TypeError, json.JSONDecodeError):
-                        # Keep poison records visible so the dispatcher can claim
-                        # and retry them with a sanitized error signal.
-                        payload = None
-                    items.append({"scope": scope, "sk": _attr(item, "sk"), "payload": payload})
-                    if len(items) >= limit:
+            for status in ("pending", "sending"):
+                status_items = 0
+                request: dict[str, Any] = {
+                    "TableName": self._table,
+                    "IndexName": OUTBOX_DUE_INDEX,
+                    "KeyConditionExpression": "outboxPartition = :partition AND outboxDueAt <= :now",
+                    "ExpressionAttributeValues": {
+                        ":partition": {"S": _outbox_partition(scope, status)},
+                        ":now": {"N": str(now_epoch)},
+                    },
+                    "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk"},
+                    "ProjectionExpression": "#pk, #sk, payload, outboxDueAt",
+                    "ScanIndexForward": True,
+                    "Limit": page_limit,
+                }
+                while status_items < result_limit:
+                    response = self._client.query(**request)
+                    for item in response.get("Items", []):
+                        sk = _attr(item, "sk")
+                        due_at = _attr(item, "outboxDueAt", "N")
+                        if not isinstance(sk, str) or not isinstance(due_at, str):
+                            raise ValueError("invalid outbox index item")
+                        try:
+                            payload = json.loads(_attr(item, "payload"))
+                        except (TypeError, json.JSONDecodeError):
+                            # Keep poison records visible so the dispatcher can claim
+                            # and retry them with a sanitized error signal.
+                            payload = None
+                        entry = {"scope": scope, "sk": sk, "payload": payload}
+                        ready.append((int(due_at), sk, entry))
+                        status_items += 1
+                        if status_items >= result_limit:
+                            break
+                    if status_items >= result_limit or not response.get("LastEvaluatedKey"):
                         break
-                if not response.get("LastEvaluatedKey"):
-                    return items
-                request["ExclusiveStartKey"] = response["LastEvaluatedKey"]
-            return items
+                    request["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+            ready.sort(key=lambda item: (item[0], item[1]))
+            return [entry for _, _, entry in ready[:result_limit]]
         except Exception:
             raise RuntimeError("alert outbox read failed") from None
 
@@ -225,10 +245,11 @@ class DynamoAlertStore:
             response = self._client.update_item(
                 TableName=self._table,
                 Key=self._key(scope, sk),
-                UpdateExpression="SET #status = :sending, leaseUntil = :lease, leaseToken = :token, attempts = if_not_exists(attempts, :zero) + :one",
+                UpdateExpression="SET #status = :sending, outboxPartition = :partition, outboxDueAt = :lease, leaseUntil = :lease, leaseToken = :token, attempts = if_not_exists(attempts, :zero) + :one REMOVE nextAttemptAt",
                 ConditionExpression="(#status = :pending AND nextAttemptAt <= :now) OR (#status = :sending AND leaseUntil <= :now)",
                 ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={":pending": {"S": "pending"}, ":sending": {"S": "sending"},
+                                          ":partition": {"S": _outbox_partition(scope, "sending")},
                                           ":now": {"N": str(now_epoch)}, ":lease": {"N": str(now_epoch + lease_seconds)},
                                           ":token": {"S": token}, ":zero": {"N": "0"}, ":one": {"N": "1"}},
                 ReturnValues="ALL_NEW",
@@ -255,7 +276,7 @@ class DynamoAlertStore:
             self._client.update_item(
                 TableName=self._table,
                 Key=self._key(str(claim["scope"]), str(claim["sk"])),
-                UpdateExpression="SET #status = :status, completedAt = :now REMOVE leaseUntil, leaseToken",
+                UpdateExpression="SET #status = :status, completedAt = :now REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
                 ConditionExpression="#status = :sending AND leaseToken = :token",
                 ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={":status": {"S": status}, ":sending": {"S": "sending"},
@@ -267,16 +288,30 @@ class DynamoAlertStore:
     def retry_notification(self, claim: Mapping[str, Any], *, now_epoch: int,
                            error_code: str) -> int:
         attempts = max(1, int(claim.get("attempts", 1)))
-        delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
         code = error_code if isinstance(error_code, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", error_code) else "publish_failed"
         try:
+            if attempts >= MAX_NOTIFICATION_ATTEMPTS:
+                self._client.update_item(
+                    TableName=self._table,
+                    Key=self._key(str(claim["scope"]), str(claim["sk"])),
+                    UpdateExpression="SET #status = :failed, completedAt = :now, lastError = :error REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
+                    ConditionExpression="#status = :sending AND leaseToken = :token",
+                    ExpressionAttributeNames={"#status": "status"},
+                    ExpressionAttributeValues={":failed": {"S": "failed"}, ":sending": {"S": "sending"},
+                                              ":now": {"N": str(now_epoch)}, ":error": {"S": code},
+                                              ":token": {"S": str(claim["token"])}},
+                )
+                return 0
+
+            delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
             self._client.update_item(
                 TableName=self._table,
                 Key=self._key(str(claim["scope"]), str(claim["sk"])),
-                UpdateExpression="SET #status = :pending, nextAttemptAt = :next, lastError = :error REMOVE leaseUntil, leaseToken",
+                UpdateExpression="SET #status = :pending, nextAttemptAt = :next, outboxPartition = :partition, outboxDueAt = :next, lastError = :error REMOVE leaseUntil, leaseToken",
                 ConditionExpression="#status = :sending AND leaseToken = :token",
                 ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={":pending": {"S": "pending"}, ":sending": {"S": "sending"},
+                                          ":partition": {"S": _outbox_partition(str(claim["scope"]), "pending")},
                                           ":next": {"N": str(now_epoch + delay)}, ":error": {"S": code},
                                           ":token": {"S": str(claim["token"])}},
             )

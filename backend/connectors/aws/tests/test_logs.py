@@ -1,6 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 import boto3
@@ -141,8 +142,62 @@ class LogReaderTests(unittest.TestCase):
     def test_group_limit_fails_instead_of_returning_partial_data(self):
         connection = {**CONNECTION, "regions": ["us-east-1"]}
         client = FakeLogsClient(groups=[f"/aws/lambda/function-{i}" for i in range(101)])
-        with self.assertRaisesRegex(RuntimeError, "group limit exceeded"):
-            logs(connection, client_factory=lambda *_: client, now=NOW)
+        with patch("backend.connectors.aws.logs._MAX_TOTAL_PAGES", 1000):
+            with self.assertRaisesRegex(RuntimeError, "group limit exceeded"):
+                logs(connection, client_factory=lambda *_: client, now=NOW)
+
+    def test_event_scan_limits_fail_instead_of_returning_partial_data(self):
+        connection = {**CONNECTION, "regions": ["us-east-1"]}
+        group = "/aws/lambda/one"
+        events = [
+            {"eventId": "one", "timestamp": AT - 1000, "message": "first"},
+            {"eventId": "two", "timestamp": AT - 500, "message": "second"},
+        ]
+        client = FakeLogsClient(groups=[group], events={group: events})
+        with patch("backend.connectors.aws.logs._MAX_EVENTS_SCANNED", 1):
+            with self.assertRaisesRegex(RuntimeError, "event scan limit exceeded"):
+                logs(connection, client_factory=lambda *_: client, now=NOW)
+        self.assertEqual(client.requests[1][1]["limit"], 50)
+
+    def test_event_size_limit_fails_instead_of_returning_partial_data(self):
+        connection = {**CONNECTION, "regions": ["us-east-1"]}
+        group = "/aws/lambda/one"
+        client = FakeLogsClient(groups=[group], events={group: [
+            {"eventId": "one", "timestamp": AT - 1000, "message": "message too large"},
+        ]})
+        with patch("backend.connectors.aws.logs._MAX_EVENT_BYTES", 5):
+            with self.assertRaisesRegex(RuntimeError, "event size limit exceeded"):
+                logs(connection, client_factory=lambda *_: client, now=NOW)
+
+    def test_duplicate_events_still_count_toward_scanned_bytes(self):
+        connection = {**CONNECTION, "regions": ["us-east-1"]}
+        group = "/aws/lambda/one"
+        duplicate = {"eventId": "same", "timestamp": AT - 1000, "message": "12345"}
+        client = FakeLogsClient(groups=[group], events={group: [duplicate, duplicate]})
+        with patch("backend.connectors.aws.logs._MAX_EVENT_BYTES", 8):
+            with self.assertRaisesRegex(RuntimeError, "event size limit exceeded"):
+                logs(connection, client_factory=lambda *_: client, now=NOW)
+
+    def test_page_limits_fail_instead_of_returning_partial_data(self):
+        connection = {**CONNECTION, "regions": ["us-east-1"]}
+
+        class EndlessPages(FakeLogsClient):
+            def __init__(self):
+                super().__init__()
+                self.page = 0
+
+            def describe_log_groups(self, **_kwargs):
+                self.page += 1
+                return {"logGroups": [], "nextToken": f"page-{self.page}"}
+
+        with self.assertRaisesRegex(RuntimeError, "exceeded the page limit"):
+            logs(connection, client_factory=lambda *_: EndlessPages(), now=NOW)
+
+        connection = {**CONNECTION, "regions": ["us-east-1", "us-east-2"]}
+        clients = {region: FakeLogsClient() for region in connection["regions"]}
+        with patch("backend.connectors.aws.logs._MAX_TOTAL_PAGES", 1):
+            with self.assertRaisesRegex(RuntimeError, "total page limit exceeded"):
+                logs(connection, client_factory=lambda _connection, region: clients[region], now=NOW)
 
     def test_botocore_accepts_the_read_only_requests(self):
         client = boto3.client("logs", region_name="us-east-1",

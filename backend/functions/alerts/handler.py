@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 class AssessmentLogger:
     def report(self, snapshot: RuleSnapshot, *, status: str, reason: str | None) -> None:
         log.log(logging.WARNING if status in ("error", "unavailable") else logging.INFO,
-                "alert rule evaluation result",
+                "alert rule evaluation result status=%s reason=%s", status, reason or "none",
                 extra={"ruleId": snapshot.rule.get("id"), "status": status,
                        "reason": reason or "none"})
 
@@ -26,10 +26,12 @@ class AssessmentLogger:
 @lru_cache(maxsize=1)
 def _runtime():
     import boto3
+    from botocore.config import Config
 
     table = os.environ["TABLE_NAME"]
     workspace = os.environ["WORKSPACE"]
-    ddb = boto3.client("dynamodb")
+    client_config = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2})
+    ddb = boto3.client("dynamodb", config=client_config)
     from backend.functions.api.providers import build_accounts
 
     accounts = build_accounts(
@@ -41,7 +43,7 @@ def _runtime():
         AccountsMetricSource(accounts),
         AccountsCostSource(accounts),
         DynamoAlertStore(ddb, table),
-        boto3.client("sns"),
+        boto3.client("sns", config=client_config),
         workspace,
         os.environ["ALERT_TOPIC_ARN"],
     )

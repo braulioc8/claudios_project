@@ -6,8 +6,12 @@ import math
 import re
 from typing import Any
 
+from backend.shared.redaction import redact_message
+
 STATS = ("Sum", "Average", "Minimum", "Maximum", "SampleCount", "p50", "p90", "p95", "p99")
 MAX_POINTS = 1500   # per series: keeps one public request from reading months of data
+MAX_ALERT_WINDOW_MINUTES = 1500
+MAX_ALERT_NAME_LENGTH = 100
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -36,7 +40,11 @@ def _ref(ref: Any) -> None:
 
 def alert_rule(body: Any) -> dict[str, Any]:
     _need(isinstance(body, dict), "La regla debe ser un objeto JSON.")
-    _need(_text(body.get("name")), "La regla necesita un nombre.")
+    raw_name = body.get("name")
+    _need(_text(raw_name), "La regla necesita un nombre.")
+    name = " ".join(raw_name.split())
+    _need(len(name) <= MAX_ALERT_NAME_LENGTH, f"El nombre no puede superar {MAX_ALERT_NAME_LENGTH} caracteres.")
+    _need(redact_message(name) == name, "El nombre no puede contener correos, credenciales ni identificadores sensibles.")
     target = body.get("target")
     kind = target.get("kind") if isinstance(target, dict) else None
     _need(kind in ("metric", "cost"), "La regla debe vigilar una métrica o un costo.")
@@ -49,12 +57,13 @@ def alert_rule(body: Any) -> dict[str, Any]:
     _need(isinstance(limit, dict) and limit.get("op") in ("gt", "lt"), "El umbral necesita op: gt o lt.")
     value, window = limit.get("value"), limit.get("windowMinutes")
     _need(type(value) in (int, float) and math.isfinite(value), "El valor del umbral debe ser un número.")
-    _need(type(window) is int and window >= 1, "La ventana debe ser de 1 minuto o más.")
+    _need(type(window) is int and 1 <= window <= MAX_ALERT_WINDOW_MINUTES,
+          f"La ventana debe estar entre 1 y {MAX_ALERT_WINDOW_MINUTES} minutos.")
     notify = body.get("notify")
     _need(isinstance(notify, list) and all(isinstance(e, str) and _EMAIL.fullmatch(e) for e in notify),
           "notify debe ser una lista de correos.")
     _need(isinstance(body.get("enabled"), bool), "enabled debe ser true o false.")
-    return {k: body[k] for k in ("name", "target", "threshold", "notify", "enabled")}
+    return {"name": name, **{k: body[k] for k in ("target", "threshold", "notify", "enabled")}}
 
 
 def dashboard(body: Any) -> dict[str, Any]:

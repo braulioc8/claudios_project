@@ -15,6 +15,7 @@ Parameters:
     Description: Shared key the team sends in x-claudios-key to change anything. Reading is public.
   AlertEmail:
     Type: String
+    NoEcho: true
     Default: ''
     Description: Optional address that receives the alerts (it must confirm the subscription).
   ConnectTemplateUrl:
@@ -87,6 +88,7 @@ Resources:
           TABLE_NAME: !Ref AppTable
           WORKSPACE: demo
           WRITE_KEY: !Ref WriteKey
+          ALERT_EMAIL: !Ref AlertEmail
           CACHE_TABLE_NAME: !Ref CacheTable
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
@@ -101,27 +103,66 @@ Resources:
         - Version: '2012-10-17'
           Statement:
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem,
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem,
                        dynamodb:ConditionCheckItem, dynamodb:TransactWriteItems]
               Resource: !GetAtt AppTable.Arn
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Action: dynamodb:DeleteItem
+              Resource: !GetAtt AppTable.Arn
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${AppTable.Arn}/index/AlertOutboxDueIndex'
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
               Resource: !GetAtt CacheTable.Arn
-            - Effect: Allow   # OAuth tokens of Supabase and Firebase
+            - Effect: Allow
+              Action: dynamodb:DeleteItem
+              Resource: !GetAtt CacheTable.Arn
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+            - Effect: Allow   # API and evaluator read/refresh existing OAuth tokens
               Action:
                 - secretsmanager:GetSecretValue
                 - secretsmanager:PutSecretValue
+              Resource:
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn:
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+            - Effect: Allow   # Only the API may manage OAuth secret lifecycle
+              Action:
                 - secretsmanager:CreateSecret
                 - secretsmanager:DeleteSecret
               Resource:
                 - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
                 - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
             - Effect: Allow   # the roles created by connect-role.yaml: their name starts with the stack's name
               Action: sts:AssumeRole
               Resource: arn:aws:iam::*:role/claudios-readonly-*
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn:
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
             - Effect: Allow   # durable transition notifications use this stack's SNS topic
               Action: [sns:ListSubscriptionsByTopic, sns:Publish]
               Resource: !Ref AlertTopic
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+            - Effect: Allow   # Lambda async failure destination for scheduled alert evaluation
+              Action: sqs:SendMessage
+              Resource: !GetAtt AlertEvaluationDeadLetterQueue.Arn
       Events:
         # One route: the service ids contain "/" and ":", so the function does the routing.
         Any:
@@ -147,6 +188,9 @@ Resources:
       Role: !GetAtt ApiFunctionRole.Arn   # connected roles in the account trust this API principal
       LoggingConfig:
         LogGroup: !Ref AlertEvaluationLogGroup
+        LogFormat: JSON
+        ApplicationLogLevel: INFO
+        SystemLogLevel: WARN
       Environment:
         Variables:
           TABLE_NAME: !Ref AppTable
@@ -176,6 +220,43 @@ Resources:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-alert-evaluator'
       RetentionInDays: 14
 
+  AlertEvaluationDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  AlertEvaluationEventInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Condition: EnableAlertEvaluationSchedule
+    Properties:
+      FunctionName: !Ref AlertEvaluationFunction
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 3600
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt AlertEvaluationDeadLetterQueue.Arn
+
+  AlertEvaluationErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: EnableAlertEvaluationSchedule
+    Properties:
+      AlarmDescription: Alert evaluation or delivery Lambda invocations failed.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref AlertEvaluationFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
   # Connections, alert rules, alerts and dashboards: pk = workspace, sk = kind#id.
   AppTable:
     Type: AWS::DynamoDB::Table
@@ -185,9 +266,20 @@ Resources:
       AttributeDefinitions:
         - { AttributeName: pk, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: outboxPartition, AttributeType: S }
+        - { AttributeName: outboxDueAt, AttributeType: N }
       KeySchema:
         - { AttributeName: pk, KeyType: HASH }
         - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: AlertOutboxDueIndex
+          KeySchema:
+            - { AttributeName: outboxPartition, KeyType: HASH }
+            - { AttributeName: outboxDueAt, KeyType: RANGE }
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes: [payload]
+          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
       TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
 
   # Provider answers that cost money to repeat (Cost Explorer): pk = query.

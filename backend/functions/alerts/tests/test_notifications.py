@@ -24,13 +24,15 @@ class Store:
         self.claimed = []
         self.completed = []
         self.retried = []
+        self.attempts = 1
+        self.retry_delay = 60
 
     def pending_notifications_for(self, scope, *, now_epoch, limit=25):
         return self.items[:limit]
 
     def claim_notification(self, scope, sk, *, now_epoch, lease_seconds=120):
         claim = {"scope": scope, "sk": sk, "token": "lease-token", "payload": next(
-            item["payload"] for item in self.items if item["sk"] == sk), "attempts": 1}
+            item["payload"] for item in self.items if item["sk"] == sk), "attempts": self.attempts}
         self.claimed.append(claim)
         return claim
 
@@ -39,7 +41,7 @@ class Store:
 
     def retry_notification(self, claim, *, now_epoch, error_code):
         self.retried.append((claim["sk"], error_code))
-        return 60
+        return self.retry_delay
 
 
 class NotificationTests(unittest.TestCase):
@@ -73,13 +75,28 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(store.retried[0][1], "recipient_unconfirmed")
 
     def test_demo_data_and_unconfigured_recipients_are_suppressed(self):
-        store = Store([entry(origin="demo"), entry(origin="real", notify=["other@example.com"])])
+        other = entry(origin="real", notify=["other@example.com"])
+        other["sk"] = "alert-outbox#other"
+        store = Store([entry(origin="demo"), other])
         with self.assertLogs("backend.functions.alerts.notifications", level="INFO"):
             result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic",
                                             at=AT)
-        self.assertEqual(result["suppressed"], 2)
+        self.assertEqual(result["suppressed"], 1)
+        self.assertEqual(result["deferred"], 1)
         self.sns.publish.assert_not_called()
-        self.assertEqual(store.completed, [("alert-outbox#event", "suppressed")] * 2)
+        self.assertEqual(store.completed, [("alert-outbox#event", "suppressed")])
+        self.assertEqual(store.retried, [("alert-outbox#other", "recipient_mismatch")])
+
+    def test_empty_notify_is_suppressed_without_subscription_checks_or_retries(self):
+        store = Store([entry(origin="real", notify=[])])
+        result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
+        self.assertEqual(result["suppressed"], 1)
+        self.assertEqual(result["deferred"], 0)
+        self.assertEqual(result["failed"], 0)
+        self.assertEqual(store.completed, [("alert-outbox#event", "suppressed")])
+        self.assertEqual(store.retried, [])
+        self.sns.list_subscriptions_by_topic.assert_not_called()
+        self.sns.publish.assert_not_called()
 
     def test_sns_failure_is_recorded_and_retryable(self):
         store = Store([entry()])
@@ -92,6 +109,30 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(store.retried[0][1], "publish_failed")
         self.assertNotIn(EMAIL, "\n".join(logs.output))
         self.assertNotIn(str(error), "\n".join(logs.output))
+
+    def test_exhausted_sns_attempt_is_marked_terminal(self):
+        store = Store([entry()])
+        store.attempts = 8
+        store.retry_delay = 0
+        self.sns.publish.side_effect = RuntimeError("transient failure")
+        with self.assertLogs("backend.functions.alerts.notifications", level="ERROR") as logs:
+            result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
+        self.assertEqual(result["failed"], 1)
+        self.assertTrue(logs.records[-1].terminal)
+
+    def test_exhausted_unconfirmed_recipient_is_failed_not_deferred(self):
+        store = Store([entry()])
+        store.attempts = 8
+        store.retry_delay = 0
+        self.sns.list_subscriptions_by_topic.return_value = {"Subscriptions": [
+            {"Protocol": "email", "Endpoint": EMAIL, "SubscriptionArn": "PendingConfirmation"},
+        ]}
+        with self.assertLogs("backend.functions.alerts.notifications", level="WARNING") as logs:
+            result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["deferred"], 0)
+        self.assertTrue(logs.records[-1].terminal)
+        self.sns.publish.assert_not_called()
 
     def test_malformed_outbox_payload_is_retried_instead_of_dropped(self):
         store = Store([{"scope": "team", "sk": "alert-outbox#broken", "payload": None}])
@@ -112,7 +153,40 @@ class NotificationTests(unittest.TestCase):
         ]}
         store = Store([entry()])
         result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
-        self.assertEqual(result["suppressed"], 1)
+        self.assertEqual(result["deferred"], 1)
+        self.assertEqual(store.retried[0][1], "recipient_mismatch")
+        self.sns.publish.assert_not_called()
+
+    def test_extra_recipient_on_later_page_prevents_cross_rule_fanout(self):
+        self.sns.list_subscriptions_by_topic.side_effect = [
+            {"Subscriptions": [
+                {"Protocol": "email", "Endpoint": EMAIL, "SubscriptionArn": "arn:confirmed"},
+            ], "NextToken": "next-page"},
+            {"Subscriptions": [
+                {"Protocol": "email", "Endpoint": "other@example.com", "SubscriptionArn": "arn:other"},
+            ]},
+        ]
+        store = Store([entry()])
+        result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
+        self.assertEqual(result["deferred"], 1)
+        self.assertEqual(self.sns.list_subscriptions_by_topic.call_count, 2)
+        self.assertEqual(store.retried[0][1], "recipient_mismatch")
+        self.sns.publish.assert_not_called()
+
+    def test_repeated_subscription_token_fails_closed_and_retries(self):
+        self.sns.list_subscriptions_by_topic.side_effect = [
+            {"Subscriptions": [
+                {"Protocol": "email", "Endpoint": EMAIL, "SubscriptionArn": "arn:confirmed"},
+            ], "NextToken": "same-token"},
+            {"Subscriptions": [
+                {"Protocol": "email", "Endpoint": EMAIL, "SubscriptionArn": "arn:confirmed"},
+            ], "NextToken": "same-token"},
+        ]
+        store = Store([entry()])
+        result = dispatch_notifications(store, self.sns, scope="team", topic_arn="topic", at=AT)
+        self.assertEqual(result["deferred"], 1)
+        self.assertEqual(self.sns.list_subscriptions_by_topic.call_count, 2)
+        self.assertEqual(store.retried[0][1], "recipient_unverifiable")
         self.sns.publish.assert_not_called()
 
 

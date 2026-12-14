@@ -81,6 +81,17 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(events, [newer, older])
         self.assertEqual(self.call("GET", "/alerts", query={"state": "firing"})[1], [newer])
 
+    def test_public_alerts_redact_sensitive_text_from_legacy_events_and_rules(self):
+        event = {"id": "event-secret", "ruleId": "rule-secret", "state": "firing", "value": 6,
+                 "threshold": 5, "at": "2026-12-12T18:00:00Z", "message": "Contact alice@example.com"}
+        rule = {**RULE, "id": "rule-secret", "name": "Credential token=sample-value", "notify": ["alice@example.com"]}
+        self.app._store.put("alert-event#2026-12-12T18:00:00Z#event-secret", event)
+        self.app._store.put("rule#rule-secret", rule)
+        self.assertEqual(self.call("GET", "/alerts")[1][0]["message"], "Contact [redacted]")
+        public_rule = self.call("GET", "/alert-rules")[1][0]
+        self.assertEqual(public_rule["name"], "Credential token=[redacted]")
+        self.assertEqual(public_rule["notify"], [])
+
     def test_connected_accounts_never_mix_fixture_alerts(self):
         class ConnectedAccounts:
             def connections(self):
@@ -136,13 +147,79 @@ class ApiTest(unittest.TestCase):
 
     def test_bad_rules_are_rejected(self):
         limit = RULE["threshold"]
-        for change in ({"name": " "}, {"target": None}, {"target": {"kind": "metric"}}, {"notify": ["x"]},
+        for change in ({"name": " "}, {"name": "Contact alice@example.com"}, {"name": "x" * 101},
+                       {"target": None}, {"target": {"kind": "metric"}}, {"notify": ["x"]},
                        {"enabled": 1}, {"threshold": {**limit, "value": True}},
                        {"threshold": {**limit, "value": float("nan")}}, {"threshold": {**limit, "windowMinutes": 0}}):
             with self.subTest(str(change)):
                 status, body = self.call("POST", "/alert-rules", {**RULE, **change}, KEY)
                 self.assertEqual(status, 400)
                 check("Error", body)
+
+    def test_alert_rule_names_are_normalized_before_persistence(self):
+        status, saved = self.call("POST", "/alert-rules", {**RULE, "name": "  high\n errors  "}, KEY)
+        self.assertEqual(status, 201)
+        self.assertEqual(saved["name"], "high errors")
+
+    def test_alert_rule_window_accepts_maximum_and_rejects_above_it(self):
+        at_limit = {**RULE, "threshold": {**RULE["threshold"], "windowMinutes": 1500}}
+        status, saved = self.call("POST", "/alert-rules", at_limit, KEY)
+        self.assertEqual(status, 201)
+        self.assertEqual(saved["threshold"]["windowMinutes"], 1500)
+        check("AlertRule", saved)
+
+        too_large = {**RULE, "threshold": {**RULE["threshold"], "windowMinutes": 1501}}
+        status, error = self.call("POST", "/alert-rules", too_large, KEY)
+        self.assertEqual(status, 400)
+        self.assertEqual(error["code"], "invalid_request")
+        check("Error", error)
+
+    def test_configured_alert_email_rejects_unsubscribed_rule_recipients(self):
+        app = App(MemoryStore(), KEY, alert_email="demo@example.com")
+        status, body = app.handle("POST", "/alert-rules", {},
+                                  json.dumps({**RULE, "notify": ["other@example.com"]}), KEY)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["code"], "invalid_request")
+        self.assertEqual(app._store.list("rule#"), [])
+        status, rule = app.handle("POST", "/alert-rules", {},
+                                  json.dumps({**RULE, "notify": ["DEMO@example.com"]}), KEY)
+        self.assertEqual(status, 201)
+        self.assertEqual(rule["notify"], ["DEMO@example.com"])
+        unconfigured = App(MemoryStore(), KEY, alert_email="")
+        status, body = unconfigured.handle("POST", "/alert-rules", {}, json.dumps(RULE), KEY)
+        self.assertEqual(status, 400)
+        status, body = app.handle("POST", "/alert-rules", {},
+                                  json.dumps({**RULE, "notify": ["demo@example.com", "DEMO@example.com"]}), KEY)
+        self.assertEqual(status, 400)
+
+    def test_local_alert_rule_without_email_still_requires_at_most_one_unique_recipient(self):
+        app = App(MemoryStore(), KEY)
+        for recipients in (["one@example.com", "two@example.com"],
+                           ["same@example.com", "SAME@example.com"]):
+            with self.subTest(recipients=recipients):
+                status, body = app.handle("POST", "/alert-rules", {},
+                                          json.dumps({**RULE, "notify": recipients}), KEY)
+                self.assertEqual(status, 400)
+                self.assertEqual(body["code"], "invalid_request")
+        status, single = app.handle("POST", "/alert-rules", {},
+                                    json.dumps({**RULE, "notify": ["one@example.com"]}), KEY)
+        self.assertEqual(status, 201)
+        self.assertEqual(single["notify"], ["one@example.com"])
+        status, none = app.handle("POST", "/alert-rules", {},
+                                  json.dumps({**RULE, "notify": []}), KEY)
+        self.assertEqual(status, 201)
+        self.assertEqual(none["notify"], [])
+
+    def test_configured_alert_email_is_enforced_on_rule_updates(self):
+        app = App(MemoryStore(), KEY, alert_email="demo@example.com")
+        status, rule = app.handle("POST", "/alert-rules", {},
+                                  json.dumps({**RULE, "notify": ["demo@example.com"]}), KEY)
+        self.assertEqual(status, 201)
+        status, error = app.handle("PUT", f"/alert-rules/{rule['id']}", {},
+                                   json.dumps({**RULE, "notify": ["other@example.com"]}), KEY)
+        self.assertEqual(status, 400)
+        self.assertEqual(error["code"], "invalid_request")
+        self.assertEqual(app._store.get(f"rule#{rule['id']}")["notify"], ["demo@example.com"])
 
     def test_pending_and_unknown_routes(self):
         self.assertEqual(self.call("POST", "/copilot", {"question": "?"}, KEY)[0], 501)

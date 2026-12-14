@@ -1,7 +1,9 @@
+import os
 import unittest
 from unittest.mock import patch
 
 from backend.functions.alerts import handler as scheduled
+from backend.functions.alerts.integration import RuleSnapshot
 
 
 class HandlerTests(unittest.TestCase):
@@ -19,6 +21,13 @@ class HandlerTests(unittest.TestCase):
 
         self.assertEqual(dispatch.call_count, 1)
         self.assertNotIn("private data", "\n".join(logs.output))
+
+    def test_assessment_log_includes_status_and_reason_in_message(self):
+        snapshot = RuleSnapshot(rule={"id": "rule-1"}, revision="rev", scope="demo")
+        with self.assertLogs("backend.functions.alerts.handler", level="INFO") as logs:
+            scheduled.AssessmentLogger().report(snapshot, status="unavailable", reason="missing_metric")
+        self.assertIn("status=unavailable", logs.output[0])
+        self.assertIn("reason=missing_metric", logs.output[0])
 
     def test_success_returns_evaluation_and_dispatch_counts(self):
         with patch.object(scheduled, "_runtime", return_value=self.runtime), \
@@ -58,6 +67,27 @@ class HandlerTests(unittest.TestCase):
                     scheduled.handler({"time": "not-a-time"}, None)
         runtime.assert_not_called()
         evaluate.assert_not_called()
+
+    def test_runtime_uses_bounded_dynamodb_and_sns_clients(self):
+        environment = {
+            "TABLE_NAME": "app", "WORKSPACE": "demo", "CACHE_TABLE_NAME": "cache",
+            "API_BASE_URL": "https://api.example", "ALERT_TOPIC_ARN": "arn:aws:sns:region:123456789012:topic",
+        }
+        scheduled._runtime.cache_clear()
+        try:
+            with patch.dict(os.environ, environment), \
+                    patch("boto3.client", return_value=object()) as client, \
+                    patch("backend.functions.api.providers.build_accounts", return_value=object()):
+                scheduled._runtime()
+
+            self.assertEqual([call.args[0] for call in client.call_args_list], ["dynamodb", "sns"])
+            for call in client.call_args_list:
+                config = call.kwargs["config"]
+                self.assertEqual(config.connect_timeout, 3)
+                self.assertEqual(config.read_timeout, 5)
+                self.assertEqual(config.retries["total_max_attempts"], 2)
+        finally:
+            scheduled._runtime.cache_clear()
 
 
 if __name__ == "__main__":

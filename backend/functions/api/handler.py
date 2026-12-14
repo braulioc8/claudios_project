@@ -25,7 +25,7 @@ def _app(base_url: str) -> App:
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
                build_accounts(boto3=boto3, dynamo=dynamo, workspace=workspace, table_name=table,
                               cache_table_name=os.environ["CACHE_TABLE_NAME"], base_url=base_url),
-               os.environ.get("DASHBOARD_URL", ""))
+               os.environ.get("DASHBOARD_URL", ""), os.environ.get("ALERT_EMAIL", ""))
 
 
 def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:

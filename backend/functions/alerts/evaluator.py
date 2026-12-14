@@ -8,6 +8,8 @@ state transitions and persistence.
 from datetime import date, datetime, timedelta, timezone
 import math
 
+from backend.shared.redaction import redact_message
+
 
 def _time(value):
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -237,7 +239,9 @@ def build_events(rules, assessments, previous_states, *, at, scope=""):
         origin_text = {"real": "real", "estimated": "estimado", "demo": "de demostración"}[origin]
         value = assessment["value"]
         limit = rule["threshold"]["value"]
-        label = " ".join("".join(c if c.isprintable() else " " for c in rule["name"]).split())
+        raw_label = rule.get("name", "")
+        label = redact_message(" ".join("".join(c if c.isprintable() else " " for c in raw_label).split())) \
+            if isinstance(raw_label, str) else "Regla"
         is_cost = rule.get("target", {}).get("kind") == "cost"
         unit = " USD" if is_cost else ""
         review = "Revisa el costo y la facturación." if is_cost else "Revisa la métrica y sus registros."
