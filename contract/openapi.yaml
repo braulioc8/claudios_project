@@ -138,6 +138,11 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/SimulationRequest" } } }
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationStarted" } } } }
+        "400": { description: Invalid or unsupported scenario, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Team key required, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Simulation cooldown is active, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Simulator failed or may have had partial effects, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Simulator is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /copilot:
     post:
       summary: Ask the AI assistant about the workspace (it answers from this API's own data)
@@ -359,3 +364,6 @@ components:
       properties:
         code: { type: string }
         message: { type: string }
+        accepted: { type: integer, minimum: 0, description: Number of controlled probe invocations accepted before a partial failure. }
+        attempted: { type: integer, minimum: 0, description: Number of controlled probe invocations attempted before failure. }
+        partial: { type: boolean, description: Whether the simulator may already have produced observable effects. }

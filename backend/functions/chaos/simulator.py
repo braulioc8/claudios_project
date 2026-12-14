@@ -16,7 +16,8 @@ from typing import Any
 ERROR_INVOCATIONS = 6
 LATENCY_SECONDS = 5
 COOLDOWN_SECONDS = 300
-PROBE_FUNCTION_NAME = "claudios-chaos"
+API_FUNCTION_SUFFIX = "-api"
+PROBE_FUNCTION_SUFFIX = "-chaos"
 SUPPORTED_SCENARIOS = frozenset({"lambda-errors", "lambda-latency"})
 SAFE_PROVIDER_CODES = frozenset(
     {
@@ -80,7 +81,7 @@ class ControlledSimulationError(RuntimeError):
 CONTROLLED_ERROR_MESSAGE = "Error controlado del simulador Claudios."
 
 
-def _lambda_identity(arn: str, *, allow_qualifier: bool) -> tuple[str, str, str, str]:
+def _lambda_identity(arn: str | None, *, allow_qualifier: bool) -> tuple[str, str, str, str]:
     if not isinstance(arn, str):
         raise SimulationConfigurationError("El simulador no está configurado correctamente.")
     parts = arn.split(":", 5)
@@ -111,6 +112,14 @@ def _scenario_count(scenario: str) -> int:
     if scenario == "lambda-latency":
         return 1
     raise InvalidSimulation("El escenario de simulación no es válido.")
+
+
+def validate_scenario(scenario: Any) -> str:
+    """Validate the public request value before checking deployment configuration."""
+    if not isinstance(scenario, str):
+        raise InvalidSimulation("El escenario de simulación no es válido.")
+    _scenario_count(scenario)
+    return scenario
 
 
 def _iso_utc(value: datetime) -> str:
@@ -216,7 +225,7 @@ def start_simulation(
     *,
     lambda_client: Any,
     probe_function_arn: str,
-    caller_function_arn: str,
+    caller_function_arn: str | None,
     cooldown: DynamoSimulationCooldown,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> dict[str, str]:
@@ -229,7 +238,10 @@ def start_simulation(
     count = _scenario_count(scenario)
     caller = _lambda_identity(caller_function_arn, allow_qualifier=True)
     target = _lambda_identity(probe_function_arn, allow_qualifier=False)
-    if caller[:3] != target[:3] or target[3] != PROBE_FUNCTION_NAME:
+    if not caller[3].endswith(API_FUNCTION_SUFFIX):
+        raise SimulationConfigurationError("El simulador solo puede usarse desde la Lambda de su propia pila.")
+    expected_probe_name = caller[3][:-len(API_FUNCTION_SUFFIX)] + PROBE_FUNCTION_SUFFIX
+    if caller[:3] != target[:3] or target[3] != expected_probe_name:
         raise SimulationConfigurationError("El simulador solo puede usar una Lambda de su propia pila.")
 
     started_at = _iso_utc(clock())
@@ -278,7 +290,7 @@ def probe_handler(
     sequence = event.get("sequence")
     if isinstance(sequence, bool) or not isinstance(sequence, int) or not 1 <= sequence <= ERROR_INVOCATIONS:
         raise InvalidSimulation("La carga interna del simulador no es válida.")
-    _scenario_count(scenario)
+    validate_scenario(scenario)
     if scenario == "lambda-errors":
         raise ControlledSimulationError(CONTROLLED_ERROR_MESSAGE)
     if scenario == "lambda-latency":

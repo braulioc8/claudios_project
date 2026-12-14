@@ -5,7 +5,7 @@
       "service": "AWS/Lambda",
       "metric": "Errors",
       "dimensions": {
-        "FunctionName": "claudios-chaos"
+        "FunctionName": "claudios-demo-chaos"
       },
       "stat": "Sum",
       "region": "us-east-2"

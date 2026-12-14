@@ -14,6 +14,14 @@ import pathlib
 import uuid
 from typing import Any, Callable, Mapping
 
+from ..chaos.simulator import (
+    InvalidSimulation,
+    SimulationConfigurationError,
+    SimulationCoolingDown,
+    SimulationStartError,
+    UnsupportedSimulation,
+    validate_scenario,
+)
 from . import validation
 from .accounts import Accounts, explain
 from .store import Store
@@ -24,9 +32,10 @@ FIXTURES = pathlib.Path(__file__).resolve().parents[3] / "contract" / "fixtures"
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, details: Mapping[str, Any] | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
+        self.details = dict(details or {})
 
 
 def fixture(name: str) -> Any:
@@ -69,14 +78,15 @@ def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any)
 
 
 class App:
-    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "") -> None:
+    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "",
+                 simulator: Callable[[str, str | None], Mapping[str, str]] | None = None) -> None:
         if not write_key:
             raise ValueError("a write key is required")
-        self._store, self._key, self._accounts, self._dashboard_url = \
-            store, write_key, accounts, dashboard_url
+        self._store, self._key, self._accounts, self._dashboard_url, self._simulator = \
+            store, write_key, accounts, dashboard_url, simulator
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
-               key: str | None) -> tuple[int, Any]:
+               key: str | None, caller_function_arn: str | None = None) -> tuple[int, Any]:
         """Answer one request with (status, JSON-ready body). `path` is already URL-decoded."""
         if method == "OPTIONS":   # CORS preflight: the ANY route sends it here and API Gateway adds the headers
             return 204, None
@@ -90,11 +100,11 @@ class App:
                 return 200, self._read(path, query, authorized)
             if (method, path) == ("POST", "metrics/query"):
                 return 200, self._query(_json(body))
-            return self._write(method, path, body, authorized)
+            return self._write(method, path, body, authorized, caller_function_arn)
         except validation.Invalid as error:
             return 400, {"code": "invalid_request", "message": str(error)}
         except ApiError as error:
-            return error.status, {"code": error.code, "message": error.message}
+            return error.status, {"code": error.code, "message": error.message, **error.details}
 
     def _connected(self) -> list[dict[str, Any]]:
         return self._accounts.connections() if self._accounts else []
@@ -165,9 +175,12 @@ class App:
             return [e for e in fixture("logs") if _matches(e, wanted)][:_limit(query)]
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
 
-    def _write(self, method: str, path: str, body: str | None, authorized: bool) -> tuple[int, Any]:
+    def _write(self, method: str, path: str, body: str | None, authorized: bool,
+               caller_function_arn: str | None = None) -> tuple[int, Any]:
         if not authorized:
             raise ApiError(401, "unauthorized", "Esta acción necesita la clave del equipo.")
+        if method == "POST" and path == "simulate":
+            return self._simulate(body, caller_function_arn)
         root, _, item_id = path.partition("/")
         if (method, path) == ("PUT", "dashboard"):
             saved = validation.dashboard(_json(body))
@@ -184,6 +197,43 @@ class App:
         if (method, root) in (("POST", "connections"), ("DELETE", "connections"), ("POST", "simulate"), ("POST", "copilot")):
             raise ApiError(501, "not_implemented", "Esta función todavía no está disponible.")
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+
+    def _simulate(self, body: str | None, caller_function_arn: str | None) -> tuple[int, Any]:
+        request = _json(body)
+        if not isinstance(request, dict):
+            raise ApiError(400, "invalid_request", "Indica un escenario de simulación válido.")
+        try:
+            scenario = validate_scenario(request.get("scenario"))
+        except UnsupportedSimulation as error:
+            raise ApiError(400, "unsupported_scenario", str(error)) from None
+        except InvalidSimulation as error:
+            raise ApiError(400, "invalid_request", str(error)) from None
+        if self._simulator is None:
+            raise ApiError(503, "not_configured", "El simulador no está configurado en este despliegue.")
+        try:
+            result = self._simulator(scenario, caller_function_arn)
+        except SimulationCoolingDown as error:
+            raise ApiError(429, "cooldown", str(error)) from None
+        except (UnsupportedSimulation, InvalidSimulation) as error:
+            # Keep the integration boundary safe if a simulator implementation validates again.
+            raise ApiError(400, "invalid_request", str(error)) from None
+        except SimulationConfigurationError as error:
+            raise ApiError(503, "not_configured", str(error)) from None
+        except SimulationStartError as error:
+            code = "simulation_partial" if error.effects_possible else "simulation_failed"
+            details = {"accepted": error.accepted, "attempted": error.attempted, "partial": error.partial}
+            raise ApiError(502, code, str(error), details) from None
+        if not isinstance(result, Mapping) or result.get("scenario") != scenario:
+            raise ApiError(502, "simulation_failed", "El simulador devolvió una respuesta no válida.")
+        started_at = result.get("startedAt")
+        try:
+            parsed_started_at = datetime.fromisoformat(started_at.replace("Z", "+00:00")) \
+                if isinstance(started_at, str) else None
+        except ValueError:
+            parsed_started_at = None
+        if parsed_started_at is None or parsed_started_at.tzinfo is None or parsed_started_at.utcoffset() is None:
+            raise ApiError(502, "simulation_failed", "El simulador devolvió una respuesta no válida.")
+        return 202, {"scenario": scenario, "startedAt": started_at}
 
     def _finish_connection(self, provider: str, query: Mapping[str, str]) -> tuple[int, Any]:
         """Supabase or Google sent the browser back. It has no key, but only someone with it could start this.

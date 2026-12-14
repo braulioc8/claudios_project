@@ -151,7 +151,7 @@ Body JSON (MetricQuery):
       "connectionId": "conn-aws-1",
       "service": "AWS/Lambda",
       "metric": "Errors",
-      "dimensions": { "FunctionName": "claudios-chaos" },
+      "dimensions": { "FunctionName": "claudios-demo-chaos" },
       "stat": "Sum",
       "region": "us-east-2"
     }
@@ -292,7 +292,7 @@ Las métricas curadas siempre van primero.
       "connectionId": "conn-aws-1",
       "service": "AWS/Lambda",
       "metric": "Errors",
-      "dimensions": { "FunctionName": "claudios-chaos" },
+      "dimensions": { "FunctionName": "claudios-demo-chaos" },
       "stat": "Sum",
       "region": "us-east-2"
     },
@@ -317,7 +317,7 @@ Las métricas curadas siempre van primero.
       "connectionId": "conn-aws-1",
       "service": "AWS/Lambda",
       "metric": "Errors",
-      "dimensions": { "FunctionName": "claudios-chaos" },
+      "dimensions": { "FunctionName": "claudios-demo-chaos" },
       "stat": "Sum",
       "region": "us-east-2"
     },
@@ -375,7 +375,7 @@ Tokens, llaves, contraseñas y correos llegan ocultos con "[redacted]".
     "service": "AWS/Lambda",
     "at": "2026-12-12T17:52:13Z",
     "level": "error",
-    "message": "claudios-chaos: Simulated failure (scenario lambda-errors)",
+    "message": "claudios-demo-chaos: Simulated failure (scenario lambda-errors)",
     "provenance": {
       "origin": "real",
       "fetchedAt": "2026-12-12T18:00:00Z"

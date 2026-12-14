@@ -6,7 +6,7 @@
     "value": 14,
     "threshold": 5,
     "at": "2026-12-12T17:55:00Z",
-    "message": "La función claudios-chaos tuvo 14 errores en 5 minutos (límite: 5). Revisa sus registros recientes."
+    "message": "La función claudios-demo-chaos tuvo 14 errores en 5 minutos (límite: 5). Revisa sus registros recientes."
   },
   {
     "id": "evt-1",
@@ -15,6 +15,6 @@
     "value": 0,
     "threshold": 5,
     "at": "2026-12-12T15:10:00Z",
-    "message": "La función claudios-chaos volvió a la normalidad."
+    "message": "La función claudios-demo-chaos volvió a la normalidad."
   }
 ]

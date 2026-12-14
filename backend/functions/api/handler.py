@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from backend.connectors import firebase, supabase
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import DynamoDBCostCache
+from backend.functions.chaos.simulator import DynamoSimulationCooldown, start_simulation
 
 from .accounts import Accounts
 from .app import App
@@ -21,6 +22,21 @@ from .oauth import Http, OAuthAccounts
 from .store import DynamoStore
 
 log = logging.getLogger(__name__)
+
+
+def _lambda_invoke_config(scenario: str):
+    """Bound probe calls to the API budget and never retry an ambiguous invoke."""
+    from botocore.config import Config
+
+    read_timeout = 8 if scenario == "lambda-latency" else 2.25
+    return Config(connect_timeout=1, read_timeout=read_timeout, retries={"total_max_attempts": 1})
+
+
+def _simulation_dynamo_config():
+    """Keep the cooldown claim inside the public API's response budget."""
+    from botocore.config import Config
+
+    return Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1})
 
 
 @functools.cache
@@ -48,18 +64,41 @@ def _app(base_url: str) -> App:
             providers[name] = OAuthAccounts(
                 name, workspace=workspace, base_url=base_url, http=Http(), secrets=boto3.client("secretsmanager"),
                 states=connector.DynamoDBOAuthStateStore(dynamo, cache), **settings)
+    probe_function_arn = os.environ.get("PROBE_FUNCTION_ARN", "")
+    simulator = None
+    if probe_function_arn:
+        lambda_clients: dict[str, Any] = {}
+        simulation_dynamo = boto3.client("dynamodb", config=_simulation_dynamo_config())
+        cooldown = DynamoSimulationCooldown(simulation_dynamo, table, workspace)
+
+        def simulate(scenario: str, caller_function_arn: str | None) -> dict[str, str]:
+            lambda_client = lambda_clients.get(scenario)
+            if lambda_client is None:
+                lambda_client = boto3.client("lambda", region_name=os.environ["AWS_REGION"],
+                                             config=_lambda_invoke_config(scenario))
+                lambda_clients[scenario] = lambda_client
+            return start_simulation(
+                scenario,
+                lambda_client=lambda_client,
+                probe_function_arn=probe_function_arn,
+                caller_function_arn=caller_function_arn,
+                cooldown=cooldown,
+            )
+
+        simulator = simulate
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
-               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""))
+               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), simulator)
 
 
-def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
+def respond(app: App, event: dict[str, Any], context: Any | None = None) -> dict[str, Any]:
     method = event["requestContext"]["http"]["method"]
     body = event.get("body")
     try:
         if body and event.get("isBase64Encoded"):
             body = base64.b64decode(body).decode("utf-8", "replace")
         status, result = app.handle(method, unquote(event["rawPath"]), event.get("queryStringParameters") or {}, body,
-                                    (event.get("headers") or {}).get("x-claudios-key"))
+                                    (event.get("headers") or {}).get("x-claudios-key"),
+                                    getattr(context, "invoked_function_arn", None))
     except Exception:
         log.exception("unhandled error in %s", method)
         status, result = 500, {"code": "internal_error", "message": "Algo falló de nuestro lado. Intenta de nuevo."}
@@ -71,6 +110,6 @@ def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
     return response
 
 
-def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     # The address comes with each request: in the template, the function and its API would depend on each other.
-    return respond(_app(f"https://{event['requestContext']['domainName']}"), event)
+    return respond(_app(f"https://{event['requestContext']['domainName']}"), event, context)

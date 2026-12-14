@@ -178,7 +178,8 @@ Sirve las rutas de `contract/openapi.yaml`:
 - **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
   nunca salen por la API.
 - **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
-- **Responden 501** hasta que existan: simular incidentes y el asistente.
+- **Simulación (`POST /simulate`):** requiere `x-claudios-key`, invoca el probe `${AWS::StackName}-chaos` de la pila con enfriamiento de cinco minutos; `cost-spike` queda rechazado.
+- **Asistente (`POST /copilot`):** responde 501 hasta integrar su implementación.
 
 Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
 el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.

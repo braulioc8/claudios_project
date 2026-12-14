@@ -22,8 +22,8 @@ from backend.functions.chaos.simulator import (
 )
 
 
-CALLER_ARN = "arn:aws:lambda:us-east-2:123456789012:function:claudios-api"
-PROBE_ARN = "arn:aws:lambda:us-east-2:123456789012:function:claudios-chaos"
+CALLER_ARN = "arn:aws:lambda:us-east-2:123456789012:function:claudios-demo-api"
+PROBE_ARN = "arn:aws:lambda:us-east-2:123456789012:function:claudios-demo-chaos"
 NOW = datetime(2026, 12, 13, 20, 0, tzinfo=timezone.utc)
 
 
@@ -189,7 +189,7 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(self.cooldown.scenarios, [])
 
     def test_rejects_cross_region_probe_before_side_effects(self) -> None:
-        foreign_region_arn = "arn:aws:lambda:us-east-1:123456789012:function:claudios-chaos"
+        foreign_region_arn = "arn:aws:lambda:us-east-1:123456789012:function:claudios-demo-chaos"
         with self.assertRaises(SimulationConfigurationError):
             self.start(probe_function_arn=foreign_region_arn)
         self.client.invoke.assert_not_called()
@@ -201,6 +201,13 @@ class SimulatorTest(unittest.TestCase):
             self.start(probe_function_arn=other_function_arn)
         self.client.invoke.assert_not_called()
         self.assertEqual(self.cooldown.scenarios, [])
+
+    def test_probe_name_is_derived_from_each_stack_api_function_name(self) -> None:
+        self.start(
+            caller_function_arn="arn:aws:lambda:us-east-2:123456789012:function:preview-api",
+            probe_function_arn="arn:aws:lambda:us-east-2:123456789012:function:preview-chaos",
+        )
+        self.assertEqual(self.client.invoke.call_count, ERROR_INVOCATIONS)
 
     def test_rejects_qualified_or_invalid_target_arn(self) -> None:
         with self.assertRaises(SimulationConfigurationError):
@@ -285,12 +292,14 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(result, {"scenario": "lambda-latency", "completed": True})
 
     def test_probe_rejects_arbitrary_payload_fields(self) -> None:
-        with self.assertRaises(InvalidSimulation):
-            probe_handler(
-                {"scenario": "lambda-errors", "sequence": 1, "functionArn": PROBE_ARN},
-                None,
-                sleep=lambda _: None,
-            )
+        with self.assertNoLogs("backend.functions.chaos.simulator", level="DEBUG"):
+            with self.assertRaises(InvalidSimulation):
+                probe_handler(
+                    {"scenario": "lambda-errors", "sequence": 1, "functionArn": PROBE_ARN,
+                     "apiKey": "secret-request-value"},
+                    None,
+                    sleep=lambda _: None,
+                )
 
 
 if __name__ == "__main__":
