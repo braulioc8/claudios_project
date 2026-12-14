@@ -60,7 +60,7 @@ debe decir `FREE`:
 aws freetier get-account-plan-state --region us-east-1
 ```
 
-- Si se acaban los créditos, AWS suspende la cuenta: conviene revisar el saldo antes de la demo.
+- Si los créditos se agotan o termina el plazo de seis meses, AWS cierra automáticamente la cuenta y revoca el acceso a recursos y datos. Conserva el contenido durante 90 días; dentro de ese plazo puedes actualizar a Paid para mantener el acceso. Revisa el saldo y la fecha de vencimiento antes de la demo.
 - No unas esa cuenta a AWS Organizations: la pasa sola al plan Paid.
 - En una cuenta Paid no todo es gratis: `GetMetricData` y la API de Cost Explorer (USD 0.01 por consulta) se cobran
   siempre.
