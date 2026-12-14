@@ -6,8 +6,8 @@ info:
     The single data format between the backend and the dashboard. Every provider (AWS, Supabase, Firebase)
     is normalized to these shapes. Change it only through a small PR that the whole team sees.
     Every value that comes from a provider carries `provenance`: whether it is real, estimated or demo data,
-    and when it was fetched. Anonymous reads expose only the configured `PublicAwsConnectionId`; reads for other
-    connections or metric dimensions redacted for privacy require the optional `x-claudios-key` header.
+    and when it was fetched. Anonymous reads expose only the configured `PublicAwsConnectionId` and
+    `PublicConnectionIds`; reads for other connections, logs of Supabase and Firebase, or metric dimensions redacted for privacy require the optional `x-claudios-key` header.
 servers:
   - url: http://localhost:3001
     description: local mock (fixtures)
