@@ -170,19 +170,27 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 
 Sirve las rutas de `contract/openapi.yaml`:
 
-- **Sin cuentas de AWS conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
-- **Con al menos una,** todo es real (`aws.py` llama a los conectores) y los ejemplos desaparecen: nunca se mezclan. Si
-  AWS falla, la ruta responde 502 con el motivo, no datos de ejemplo. `GET /alerts` queda vacía hasta el evaluador (#31).
+- **Sin cuentas conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
+- **Con al menos una,** todo es real y los ejemplos desaparecen: nunca se mezclan. `accounts.py` reparte cada lectura
+  entre `aws.py` y `oauth.py` (Supabase y Firebase), que llaman a los conectores.
+- **Si una cuenta falla,** `/services` y `/logs` muestran las demás y `GET /connections` la marca con `status: error` y
+  el motivo. Si fallan todas, la ruta responde 502. `/costs` falla entera, para no mostrar un total incompleto. `GET /alerts` queda vacía hasta el evaluador (#31) si hay cuentas conectadas.
 - **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
   nunca salen por la API.
 - **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
-- **Responden 501** hasta que existan: conectar Supabase y Firebase, simular incidentes y el asistente.
+- **Responden 501** hasta que existan: simular incidentes y el asistente.
 
 Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
 el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.
 
+Conectar Supabase o Firebase: `POST /connections/<proveedor>/start` devuelve la dirección donde la persona autoriza; el
+proveedor la regresa a `/connections/<proveedor>/callback` y de ahí al tablero, en `#/conectar?resultado=<código>`
+(`connected` o el motivo del error). Los tokens viven en Secrets Manager y se renuevan solos. Volver a conectar el mismo
+proyecto conserva su identificador. Si la cuenta tiene varios proyectos, hay que configurar cuál mostrar: nunca se adivina.
+Sus costos no aparecen, porque ninguno de los dos los entrega.
+
 ```bash
-pip install -r backend/requirements.txt pyyaml jsonschema "moto[dynamodb]"
+pip install -r backend/requirements.txt pyyaml jsonschema "moto[dynamodb,secretsmanager]"
 PYTHONPATH=. python -m unittest discover -s backend/functions/api/tests -v
 python -m backend.functions.api.local   # http://localhost:3001, sin AWS; clave de escritura: local
 ```
