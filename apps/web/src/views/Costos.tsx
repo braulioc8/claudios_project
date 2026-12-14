@@ -24,9 +24,9 @@ export function Costos() {
             <>
               <div className="card kpi kpi-wide">
                 <div className="kpi-head"><span className="muted small">Total del periodo {from} al {to}</span>{costs.length > 0 && <ProvenanceBadge origin={worstOrigin(costs.map((c) => c.provenance.origin))} />}</div>
-                <p className="kpi-value">{usd(total)}</p>
+                <p className="kpi-value">{rows.length === 0 ? 'Sin dato' : usd(total)}</p>
               </div>
-              {rows.length === 0 ? <Empty>No hay costos en este periodo.</Empty> : (
+              {rows.length === 0 ? <Empty>Todavía no hay datos de costos de este periodo.</Empty> : (
                 <table className="card table">
                   <thead><tr><th scope="col">Servicio</th><th scope="col">Proveedor</th><th scope="col" className="num">Monto</th><th scope="col">Parte del total</th><th scope="col">Origen</th></tr></thead>
                   <tbody>
