@@ -71,9 +71,11 @@ class ApiTest(unittest.TestCase):
 
     def test_persisted_alert_events_replace_fixtures_and_are_newest_first(self):
         older = {"id": "event-old", "ruleId": "rule-1", "state": "resolved", "value": 0,
-                 "threshold": 5, "at": "2026-12-12T17:00:00Z", "message": "Resuelta."}
+                 "threshold": 5, "at": "2026-12-12T17:00:00Z", "message": "Resuelta.",
+                 "notificationStatus": "failed"}
         newer = {"id": "event-new", "ruleId": "rule-1", "state": "firing", "value": 6,
-                 "threshold": 5, "at": "2026-12-12T18:00:00Z", "message": "Activa."}
+                 "threshold": 5, "at": "2026-12-12T18:00:00Z", "message": "Activa.",
+                 "notificationStatus": "pending"}
         self.app._store.put("alert-event#2026-12-12T17:00:00Z#event-old", older)
         self.app._store.put("alert-event#2026-12-12T18:00:00Z#event-new", newer)
         status, events = self.call("GET", "/alerts")
@@ -88,6 +90,7 @@ class ApiTest(unittest.TestCase):
         self.app._store.put("alert-event#2026-12-12T18:00:00Z#event-secret", event)
         self.app._store.put("rule#rule-secret", rule)
         self.assertEqual(self.call("GET", "/alerts")[1][0]["message"], "Contact [redacted]")
+        self.assertEqual(self.call("GET", "/alerts")[1][0]["notificationStatus"], "unknown")
         public_rule = self.call("GET", "/alert-rules")[1][0]
         self.assertEqual(public_rule["name"], "Credential token=[redacted]")
         self.assertEqual(public_rule["notify"], [])

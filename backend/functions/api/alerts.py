@@ -15,6 +15,8 @@ def read_alerts(store: Any, query: Mapping[str, str], *, connected: bool,
     state = query.get("state")
     return [
         {**event,
+         "notificationStatus": event.get("notificationStatus")
+         if event.get("notificationStatus") in ("pending", "sent", "failed", "suppressed") else "unknown",
          "message": redact_message(event["message"]) if isinstance(event.get("message"), str) else ""}
         for event in events if state is None or event.get("state") == state
     ]

@@ -198,6 +198,7 @@ class DynamoAlertStoreTests(unittest.TestCase):
         self.assertEqual(writes[0]["ConditionCheck"]["ConditionExpression"], "#payload = :expected")
         self.assertEqual(writes[1]["Put"]["ConditionExpression"], "attribute_not_exists(#revision)")
         self.assertEqual(writes[2]["Put"]["Item"]["sk"]["S"], f"alert-event#{AT}#{EVENT['id']}")
+        self.assertEqual(json.loads(writes[2]["Put"]["Item"]["payload"]["S"])["notificationStatus"], "pending")
         outbox = writes[3]["Put"]["Item"]
         self.assertEqual(outbox["status"]["S"], "pending")
         self.assertEqual(outbox["outboxPartition"]["S"], "ws#team#pending")
@@ -304,26 +305,31 @@ class DynamoAlertStoreTests(unittest.TestCase):
         self.assertIn("REMOVE nextAttemptAt", claim_request["UpdateExpression"])
 
         self.store.mark_notification(claim, status="sent", now_epoch=150)
-        completion = self.client.update_item.call_args.kwargs
-        self.assertIn("outboxPartition", completion["UpdateExpression"])
-        self.assertIn("outboxDueAt", completion["UpdateExpression"])
+        completion = self.client.transact_write_items.call_args.kwargs["TransactItems"]
+        self.assertEqual(completion[0]["Update"]["ExpressionAttributeValues"][":status"]["S"], "sent")
+        self.assertEqual(json.loads(completion[1]["Update"]["ExpressionAttributeValues"][":payload"]["S"])
+                         ["notificationStatus"], "sent")
 
         self.store.mark_notification(claim, status="suppressed", now_epoch=160)
-        suppressed = self.client.update_item.call_args.kwargs
-        self.assertEqual(suppressed["ExpressionAttributeValues"][":status"]["S"], "suppressed")
-        self.assertIn("REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
-                      suppressed["UpdateExpression"])
+        suppressed = self.client.transact_write_items.call_args.kwargs["TransactItems"]
+        self.assertEqual(suppressed[0]["Update"]["ExpressionAttributeValues"][":status"]["S"], "suppressed")
+        self.assertEqual(json.loads(suppressed[1]["Update"]["ExpressionAttributeValues"][":payload"]["S"])
+                         ["notificationStatus"], "suppressed")
 
     def test_retry_limit_marks_terminal_failure_and_removes_outbox_index(self):
         claim = {"scope": "team", "sk": "alert-outbox#event", "token": "lease",
-                 "attempts": MAX_NOTIFICATION_ATTEMPTS}
+                 "attempts": MAX_NOTIFICATION_ATTEMPTS,
+                 "payload": {"event": EVENT}}
         delay = self.store.retry_notification(claim, now_epoch=100, error_code="publish_failed")
-        request = self.client.update_item.call_args.kwargs
+        writes = self.client.transact_write_items.call_args.kwargs["TransactItems"]
+        request = writes[0]["Update"]
         self.assertEqual(delay, 0)
         self.assertEqual(request["ExpressionAttributeValues"][":failed"]["S"], "failed")
         self.assertEqual(request["ExpressionAttributeValues"][":error"]["S"], "publish_failed")
         self.assertIn("REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
                       request["UpdateExpression"])
+        self.assertEqual(json.loads(writes[1]["Update"]["ExpressionAttributeValues"][":payload"]["S"])
+                         ["notificationStatus"], "failed")
 
 
 if __name__ == "__main__":

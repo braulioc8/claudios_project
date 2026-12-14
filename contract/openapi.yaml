@@ -336,6 +336,7 @@ components:
         threshold: { type: number }
         at: { type: string, format: date-time }
         message: { type: string, description: "Plain language: what happened, where, and what to check" }
+        notificationStatus: { type: string, enum: [pending, sent, failed, suppressed, unknown], description: Delivery state for the email notification; unknown means a legacy event predates tracking. }
     SimulationRequest:
       type: object
       required: [scenario]

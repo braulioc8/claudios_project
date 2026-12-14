@@ -166,7 +166,8 @@ class DynamoAlertStore:
             transactions.extend([
                 {"Put": {
                     "TableName": self._table,
-                    "Item": {**self._key(rule.scope, event_sk), "payload": {"S": _json(dict(event))}},
+                    "Item": {**self._key(rule.scope, event_sk),
+                             "payload": {"S": _json({**dict(event), "notificationStatus": "pending"})}},
                     "ConditionExpression": "attribute_not_exists(pk)",
                 }},
                 {"Put": {
@@ -273,17 +274,47 @@ class DynamoAlertStore:
         if status not in ("sent", "suppressed"):
             raise ValueError("invalid notification completion status")
         try:
-            self._client.update_item(
-                TableName=self._table,
-                Key=self._key(str(claim["scope"]), str(claim["sk"])),
-                UpdateExpression="SET #status = :status, completedAt = :now REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
-                ConditionExpression="#status = :sending AND leaseToken = :token",
-                ExpressionAttributeNames={"#status": "status"},
-                ExpressionAttributeValues={":status": {"S": status}, ":sending": {"S": "sending"},
-                                          ":now": {"N": str(now_epoch)}, ":token": {"S": str(claim["token"])}},
-            )
+            outbox_update = {"Update": {
+                "TableName": self._table,
+                "Key": self._key(str(claim["scope"]), str(claim["sk"])),
+                "UpdateExpression": "SET #status = :status, completedAt = :now REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
+                "ConditionExpression": "#status = :sending AND leaseToken = :token",
+                "ExpressionAttributeNames": {"#status": "status"},
+                "ExpressionAttributeValues": {":status": {"S": status}, ":sending": {"S": "sending"},
+                                              ":now": {"N": str(now_epoch)}, ":token": {"S": str(claim["token"])}}
+            }}
+            event_update = self._event_notification_update(claim, status)
+            if event_update is None:
+                self._client.update_item(**outbox_update["Update"])
+            else:
+                self._client.transact_write_items(
+                    TransactItems=[outbox_update, event_update],
+                    ClientRequestToken=str(claim["token"])[:36],
+                )
         except Exception:
             raise RuntimeError("alert outbox completion failed") from None
+
+    def _event_notification_update(self, claim: Mapping[str, Any], status: str) -> dict[str, Any] | None:
+        payload = claim.get("payload")
+        event = payload.get("event") if isinstance(payload, Mapping) else None
+        event_id = event.get("id") if isinstance(event, Mapping) else None
+        event_at = event.get("at") if isinstance(event, Mapping) else None
+        if (not isinstance(event_id, str) or not re.fullmatch(r"[a-f0-9]{64}", event_id)
+                or not isinstance(event_at, str)):
+            return None
+        try:
+            datetime.fromisoformat(event_at.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        event_payload = _json({**dict(event), "notificationStatus": status})
+        return {"Update": {
+            "TableName": self._table,
+            "Key": self._key(str(claim["scope"]), f"alert-event#{event_at}#{event_id}"),
+            "UpdateExpression": "SET #payload = :payload",
+            "ConditionExpression": "attribute_exists(pk)",
+            "ExpressionAttributeNames": {"#payload": "payload"},
+            "ExpressionAttributeValues": {":payload": {"S": event_payload}},
+        }}
 
     def retry_notification(self, claim: Mapping[str, Any], *, now_epoch: int,
                            error_code: str) -> int:
@@ -291,16 +322,24 @@ class DynamoAlertStore:
         code = error_code if isinstance(error_code, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", error_code) else "publish_failed"
         try:
             if attempts >= MAX_NOTIFICATION_ATTEMPTS:
-                self._client.update_item(
-                    TableName=self._table,
-                    Key=self._key(str(claim["scope"]), str(claim["sk"])),
-                    UpdateExpression="SET #status = :failed, completedAt = :now, lastError = :error REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
-                    ConditionExpression="#status = :sending AND leaseToken = :token",
-                    ExpressionAttributeNames={"#status": "status"},
-                    ExpressionAttributeValues={":failed": {"S": "failed"}, ":sending": {"S": "sending"},
-                                              ":now": {"N": str(now_epoch)}, ":error": {"S": code},
-                                              ":token": {"S": str(claim["token"])}},
-                )
+                terminal_update = {"Update": {
+                    "TableName": self._table,
+                    "Key": self._key(str(claim["scope"]), str(claim["sk"])),
+                    "UpdateExpression": "SET #status = :failed, completedAt = :now, lastError = :error REMOVE leaseUntil, leaseToken, nextAttemptAt, outboxPartition, outboxDueAt",
+                    "ConditionExpression": "#status = :sending AND leaseToken = :token",
+                    "ExpressionAttributeNames": {"#status": "status"},
+                    "ExpressionAttributeValues": {":failed": {"S": "failed"}, ":sending": {"S": "sending"},
+                                                  ":now": {"N": str(now_epoch)}, ":error": {"S": code},
+                                                  ":token": {"S": str(claim["token"])}}
+                }}
+                event_update = self._event_notification_update(claim, "failed")
+                if event_update is None:
+                    self._client.update_item(**terminal_update["Update"])
+                else:
+                    self._client.transact_write_items(
+                        TransactItems=[terminal_update, event_update],
+                        ClientRequestToken=str(claim["token"])[:36],
+                    )
                 return 0
 
             delay = min(3600, 60 * (2 ** min(attempts - 1, 6)))
