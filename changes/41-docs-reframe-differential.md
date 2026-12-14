@@ -1,1 +1,1 @@
-Se reformula el diferencial de `docs/PLAN.md` (§1 y §6) y `README.md` con la evidencia de `#9` para no hacer afirmaciones de exclusividad frente a CloudWatch/Omni, Datadog o Grafana y alinear el guion del video.
+Se reformula el diferencial de `docs/PLAN.md` (§1 y §6) y `README.md` con la evidencia de `#9`, se limita explícitamente el costo real por servicio a AWS y se marcan las alertas por correo y el asistente como pendientes de despliegue y prueba.
