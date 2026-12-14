@@ -112,7 +112,7 @@ Resources:
           Statement:
             - Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem,
-                       dynamodb:ConditionCheckItem, dynamodb:TransactWriteItems]
+                       dynamodb:ConditionCheckItem]
               Resource: !GetAtt AppTable.Arn
             - Effect: Allow
               Action: dynamodb:DeleteItem

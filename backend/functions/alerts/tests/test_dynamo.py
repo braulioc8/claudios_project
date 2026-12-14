@@ -119,6 +119,17 @@ class DynamoInfrastructureTests(unittest.TestCase):
         sns = next(item for item in statements if "sns:Publish" in item.get("Action", []))
         self.assertEqual(sns["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})
 
+    def test_dynamodb_transactions_use_item_level_iam_actions(self):
+        statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
+        all_actions = set()
+        for item in statements:
+            configured = item.get("Action", [])
+            all_actions.update(configured if isinstance(configured, list) else [configured])
+        app_table = next(item for item in statements if item.get("Resource") == {"!GetAtt": "AppTable.Arn"})
+        self.assertNotIn("dynamodb:TransactWriteItems", all_actions)
+        self.assertTrue({"dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:UpdateItem"}
+                        <= set(app_table["Action"]))
+
     def test_alert_runtime_has_bounded_on_failure_queue_and_sns_alarm(self):
         alert_function = self.resources["AlertEvaluationFunction"]
         self.assertTrue(self.template["Parameters"]["AlertEmail"]["NoEcho"])
