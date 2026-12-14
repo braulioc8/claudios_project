@@ -6,7 +6,7 @@ import { belongsTo, pickMetrics } from '../lib/metrics'
 import { relativeTime } from '../lib/format'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
-import { Chip } from '../ui/Badges'
+import { Chip, ProvenanceBadge } from '../ui/Badges'
 import { Icon } from '../ui/Icon'
 import { SimularIncidente } from './SimularIncidente'
 
@@ -53,7 +53,11 @@ export function Alertas() {
             <div className="stack">
             <SimularIncidente onFired={state.reload} />
             <section className="card" aria-labelledby="h-historial">
-              <h2 id="h-historial">Historial de alertas</h2>
+              <div className="kpi-head">
+                <h2 id="h-historial">Historial de alertas</h2>
+                {/* An alert carries no provenance of its own (contract), so in demo mode the whole list is stamped. */}
+                {api.mode === 'demo' && <ProvenanceBadge origin="demo" />}
+              </div>
               {events.length === 0 ? <Empty>Todavía no se ha disparado ninguna alerta.</Empty> : (
                 <ul className="plain">
                   {events.map((e) => (
