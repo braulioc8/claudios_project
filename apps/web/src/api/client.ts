@@ -121,4 +121,7 @@ export function createApi(baseUrl: string, fetchImpl: typeof fetch = (...a) => f
   }
 }
 
-export const api: Api = createApi(import.meta.env.VITE_API_URL ?? '')
+// Imported here, next to its only use, so this change does not touch the imports other branches edit.
+import { retryOnThrottle } from './retry'
+
+export const api: Api = createApi(import.meta.env.VITE_API_URL ?? '', retryOnThrottle((...a) => fetch(...a)))
