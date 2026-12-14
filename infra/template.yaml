@@ -58,7 +58,16 @@ Parameters:
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
-  EnableAlertEvaluationSchedule: !Equals [!Ref EnableAlertEvaluation, 'true']
+  EnableAlertEvaluationSchedule: !And
+    - !Equals [!Ref EnableAlertEvaluation, 'true']
+    - !Condition HasAlertEmail
+
+Rules:
+  AlertEvaluationRequiresEmail:
+    RuleCondition: !Equals [!Ref EnableAlertEvaluation, 'true']
+    Assertions:
+      - Assert: !Not [!Equals [!Ref AlertEmail, '']]
+        AssertDescription: Set AlertEmail before enabling scheduled alert evaluation.
 
 Globals:
   Function:
@@ -114,6 +123,11 @@ Resources:
               Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem,
                        dynamodb:ConditionCheckItem]
               Resource: !GetAtt AppTable.Arn
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn:
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
             - Effect: Allow
               Action: dynamodb:DeleteItem
               Resource: !GetAtt AppTable.Arn
@@ -123,9 +137,17 @@ Resources:
             - Effect: Allow
               Action: dynamodb:Query
               Resource: !Sub '${AppTable.Arn}/index/AlertOutboxDueIndex'
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
             - Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
               Resource: !GetAtt CacheTable.Arn
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn:
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                    - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
             - Effect: Allow
               Action: dynamodb:DeleteItem
               Resource: !GetAtt CacheTable.Arn
@@ -137,8 +159,8 @@ Resources:
                 - secretsmanager:GetSecretValue
                 - secretsmanager:PutSecretValue
               Resource:
-                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
-                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/demo/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/demo/*
               Condition:
                 ArnEquals:
                   lambda:SourceFunctionArn:
@@ -149,8 +171,8 @@ Resources:
                 - secretsmanager:CreateSecret
                 - secretsmanager:DeleteSecret
               Resource:
-                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
-                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/demo/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/demo/*
               Condition:
                 ArnEquals:
                   lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
@@ -174,7 +196,7 @@ Resources:
               Condition:
                 ArnEquals:
                   lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
-            - Effect: Allow   # Lambda async failure destination for scheduled alert evaluation
+            - Effect: Allow   # Lambda sends async failures outside the function runtime
               Action: sqs:SendMessage
               Resource: !GetAtt AlertEvaluationDeadLetterQueue.Arn
       Events:

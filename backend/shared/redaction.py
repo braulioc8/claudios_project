@@ -14,7 +14,8 @@ _PRIVATE_KEY = re.compile(
 _FIELD = (r"(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|"
           r"session[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|"
           r"(?:aws[_-]?)?secret[_-]?access[_-]?key|(?:aws[_-]?)?access[_-]?key[_-]?id|"
-          r"private[_-]?key|authorization|x-api-key|x-amz-security-token)")
+          r"private[_-]?key|authorization|x[_-]?claudios[_-]?key|team[_-]?key|write[_-]?key|"
+          r"x-api-key|x-amz-security-token)")
 _QUOTED_FIELD = re.compile(
     rf"(?i)(?P<key>[\"']?\b{_FIELD}\b[\"']?\s*[=:]\s*)(?P<quote>[\"'])(?P<value>(?:\\.|[^\\])*?)(?P=quote)"
 )

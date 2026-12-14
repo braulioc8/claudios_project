@@ -59,6 +59,16 @@ class RedactionTests(unittest.TestCase):
         self.assertNotIn("hidden-aws-secret", redacted)
         self.assertNotIn("short-token", redacted)
 
+    def test_claudios_write_headers_and_keys_are_hidden(self):
+        source = ('headers={"x-claudios-key":"private-header"} '
+                  "team_key=private-team-key write-key='private-write-key'")
+        redacted = redact_message(source)
+        for secret in ("private-header", "private-team-key", "private-write-key"):
+            self.assertNotIn(secret, redacted)
+        self.assertIn('"x-claudios-key":"[redacted]"', redacted)
+        self.assertIn("team_key=[redacted]", redacted)
+        self.assertIn("write-key='[redacted]'", redacted)
+
     def test_unquoted_secrets_preserve_closing_delimiters(self):
         self.assertEqual("(apikey=[redacted])", redact_message("(apikey=secret)"))
         self.assertEqual("[api_key=[redacted]]", redact_message("[api_key=secret]"))

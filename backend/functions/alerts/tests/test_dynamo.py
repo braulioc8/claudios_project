@@ -93,12 +93,24 @@ class DynamoInfrastructureTests(unittest.TestCase):
             statement = next(item for item in statements if action in item.get("Action", []))
             self.assertEqual(statement["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": api_arn}})
 
+        shared_actions = {"dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem",
+                          "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"}
+        shared_table = next(item for item in statements if item.get("Resource") == {"!GetAtt": "AppTable.Arn"}
+                            and shared_actions <= set(item.get("Action", [])))
+        self.assertEqual(shared_table["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": [api_arn, evaluator_arn]}})
+        shared_cache = next(item for item in statements if item.get("Resource") == {"!GetAtt": "CacheTable.Arn"}
+                            and item.get("Action") == ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
+        self.assertEqual(shared_cache["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": [api_arn, evaluator_arn]}})
+        outbox_query = next(item for item in statements if item.get("Resource") == {
+            "!Sub": "${AppTable.Arn}/index/AlertOutboxDueIndex"})
+        self.assertEqual(outbox_query["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})
+
         secret_read_write = next(
             item for item in statements if "secretsmanager:GetSecretValue" in item.get("Action", [])
         )
         secret_resources = [
-            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*"},
-            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*"},
+            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/demo/*"},
+            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/demo/*"},
         ]
         self.assertEqual(set(secret_read_write["Action"]), {
             "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"
@@ -118,6 +130,9 @@ class DynamoInfrastructureTests(unittest.TestCase):
 
         sns = next(item for item in statements if "sns:Publish" in item.get("Action", []))
         self.assertEqual(sns["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})
+        dlq = next(item for item in statements if item.get("Resource") == {"!GetAtt": "AlertEvaluationDeadLetterQueue.Arn"})
+        self.assertEqual(dlq["Action"], "sqs:SendMessage")
+        self.assertNotIn("Condition", dlq)
 
     def test_dynamodb_transactions_use_item_level_iam_actions(self):
         statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
@@ -134,6 +149,10 @@ class DynamoInfrastructureTests(unittest.TestCase):
         alert_function = self.resources["AlertEvaluationFunction"]
         self.assertTrue(self.template["Parameters"]["AlertEmail"]["NoEcho"])
         self.assertEqual(self.template["Parameters"]["EnableAlertEvaluation"]["Default"], "false")
+        email_rule = self.template["Rules"]["AlertEvaluationRequiresEmail"]
+        self.assertEqual(email_rule["RuleCondition"], {"!Equals": [{"!Ref": "EnableAlertEvaluation"}, "true"]})
+        self.assertEqual(email_rule["Assertions"][0]["Assert"],
+                         {"!Not": [{"!Equals": [{"!Ref": "AlertEmail"}, ""]}]})
         self.assertEqual(alert_function["Condition"], "EnableAlertEvaluationSchedule")
         schedule = alert_function["Properties"]["Events"]["EveryMinute"]
         self.assertEqual(schedule["Properties"]["Schedule"], "rate(1 minute)")
