@@ -57,10 +57,12 @@ describe('api client', () => {
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({ scenario: 'lambda-errors' })
   })
-  it('live: simulate surfaces an API failure instead of pretending it started', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'simulator_busy', message: 'Ya hay un incidente en curso.' }), { status: 409 }))
+  it('live: simulate surfaces the API answer instead of pretending it started (today the backend answers 501)', async () => {
+    // The shape backend/functions/api/app.py sends for POST /simulate until the simulator lands (#32).
+    const body = { code: 'not_implemented', message: 'Esta función todavía no está disponible.' }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 501 }))
     const api = createApi('https://api.example.test', fetchMock)
-    await expect(api.simulate('cost-spike')).rejects.toMatchObject({ name: 'ApiError', status: 409, message: 'Ya hay un incidente en curso.' })
+    await expect(api.simulate('cost-spike')).rejects.toMatchObject({ name: 'ApiError', status: 501, code: 'not_implemented', message: body.message })
   })
   it('keeps a generic message when the error body is not JSON', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('boom', { status: 502 }))
