@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api } from '../api/client'
+import { useEffect, useState } from 'react'
+import { ApiError, api } from '../api/client'
 import type { Dashboard, MetricRef } from '../api/types'
 import { togglePin } from './pins'
 
@@ -10,6 +10,9 @@ import { togglePin } from './pins'
  */
 export function usePins(initial: Dashboard | undefined) {
   const [dashboard, setDashboard] = useState(initial)
+  // A reload of the page's data brings a new dashboard (or the first one, if the first read failed): take it
+  // instead of keeping whatever this hook saw first. A save only changes `dashboard`, never `initial`.
+  useEffect(() => setDashboard(initial), [initial])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -20,7 +23,8 @@ export function usePins(initial: Dashboard | undefined) {
     try {
       setDashboard(await togglePin(api.saveDashboard, dashboard, metric))
     } catch (err) {
-      setError(err instanceof Error ? `No se guardó: ${err.message}` : 'No se pudo guardar el cambio.')
+      // The API's own message when it sent one; a plain one when the request never got an answer (network, CORS).
+      setError(`No se guardó: ${err instanceof ApiError ? err.message : 'no pudimos hablar con la API. Revisa tu conexión e inténtalo de nuevo.'}`)
     } finally {
       setBusy(false)
     }
