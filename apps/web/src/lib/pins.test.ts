@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Dashboard, MetricRef } from '../api/types'
 import { refKey } from './metrics'
-import { isPinned, pinAction, pinMetric, pinnedItems, pinnedRefs, togglePin, unpinMetric } from './pins'
+import { isPinned, loadedKeys, pinAction, pinMetric, pinnedItems, pinnedRefs, togglePin, unpinMetric } from './pins'
 
 const ref = (metric: string, dimensions: Record<string, string> = { FunctionName: 'f' }): MetricRef => ({
   connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric, dimensions, stat: 'Sum', region: 'us-east-2',
@@ -164,5 +164,19 @@ describe('pinAction', () => {
     const d = pinMetric(empty, { ref: ref('Errors'), title: 'a' })
     expect(pinAction(empty, ref('Errors'))).toBe('pin')
     expect(pinAction(d, ref('Errors'))).toBe('unpin')
+  })
+})
+
+describe('loadedKeys', () => {
+  it('lists the metrics of the dashboard the panel loaded, up to the most it asks for, and not one pinned afterwards', () => {
+    const loaded = pinMetric(pinMetric(empty, { ref: ref('Errors'), title: 'a' }), { ref: ref('Duration'), title: 'b' })
+    expect([...loadedKeys(loaded, 20)]).toEqual([refKey(ref('Errors')), refKey(ref('Duration'))])
+    expect([...loadedKeys(loaded, 1)]).toEqual([refKey(ref('Errors'))])
+    const later = pinMetric(loaded, { ref: ref('Invocations'), title: 'c' })      // kept from another tab on a later save
+    expect(loadedKeys(loaded, 20).has(refKey(ref('Invocations')))).toBe(false)
+    expect(pinnedItems(later).map((i) => refKey(i.ref))).toContain(refKey(ref('Invocations')))
+  })
+  it('is empty for an empty dashboard', () => {
+    expect(loadedKeys(empty, 20).size).toBe(0)
   })
 })

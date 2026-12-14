@@ -11,6 +11,13 @@ export const pinnedItems = (d: Dashboard): { key: string; title: string; ref: Me
     .filter((w) => w.kind === 'metric')
     .flatMap((w) => (w.refs ?? []).map((ref) => ({ key: `${w.id}|${refKey(ref)}`, title: w.title, ref })))
 
+/**
+ * `refKey` of the pinned metrics the panel asked data for: the first `max` of the dashboard it read when it loaded.
+ * A pin that appears later (kept from another tab when saving) is not here, and its card must not say "no data".
+ */
+export const loadedKeys = (loaded: Dashboard, max: number): Set<string> =>
+  new Set(pinnedItems(loaded).slice(0, max).map((i) => refKey(i.ref)))
+
 export const isPinned = (d: Dashboard, ref: MetricRef): boolean => pinnedRefs(d).some((r) => refKey(r) === refKey(ref))
 
 /** A new dashboard with the metric added at the end. Pinning something already pinned changes nothing. */

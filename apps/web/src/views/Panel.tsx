@@ -3,8 +3,8 @@ import { api } from '../api/client'
 import type { Dashboard, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { clock, firingRuleIds, monthRange, relativeTime, usd, worstOrigin } from '../lib/format'
-import { seriesFor } from '../lib/metrics'
-import { pinnedItems } from '../lib/pins'
+import { refKey, seriesFor } from '../lib/metrics'
+import { loadedKeys, pinnedItems } from '../lib/pins'
 import { usePins } from '../lib/usePins'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
@@ -149,6 +149,7 @@ function Fijadas({ dashboard, series, seriesFailed }: { dashboard: Dashboard; se
   const pins = usePins(dashboard)
   const all = pinnedItems(pins.dashboard ?? { widgets: [] })   // one card per pinned metric, also for widgets that group several
   const items = all.slice(0, MAX_PINNED)
+  const loaded = loadedKeys(dashboard, MAX_PINNED)   // the series below were asked for these only
   const demo = api.mode === 'demo'
   return (
     <section aria-labelledby="h-fijadas">
@@ -170,7 +171,13 @@ function Fijadas({ dashboard, series, seriesFailed }: { dashboard: Dashboard; se
               <section className="card" key={key} aria-label={title}>
                 <div className="kpi-head"><h3>{title}</h3>{s && <Prov p={s.provenance} />}</div>
                 {last && s && <p className="kpi-value">{last.v} <span className="muted small">{s.unit}</span></p>}
-                {s ? <LineChart series={s} /> : <Empty>{seriesFailed ? 'No pudimos cargar los datos de esta métrica.' : 'Sin datos para esta métrica.'}</Empty>}
+                {s ? <LineChart series={s} /> : (
+                  <Empty>
+                    {!loaded.has(refKey(ref))
+                      ? 'Esta métrica se fijó después de cargar el panel: pulsa «Actualizar» para ver sus datos.'
+                      : seriesFailed ? 'No pudimos cargar los datos de esta métrica.' : 'Sin datos para esta métrica.'}
+                  </Empty>
+                )}
                 <PinButton pinned busy={pins.busy} onClick={() => pins.toggle({ ref, title })} />
               </section>
             )
