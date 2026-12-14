@@ -1,0 +1,1 @@
+Actualiza el «Estado hoy» del guion del video (`docs/demo/guion-del-video.md`) con lo fusionado el 14-12 (#48, #62 y #63) y la pila revertida (#66), para que quien grabe sepa qué paso puede ir en vivo y cuál va con su Plan B.
