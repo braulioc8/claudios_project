@@ -114,6 +114,7 @@ Resources:
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
           FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
           FIREBASE_PROJECT: !Ref FirebaseProject
+          PROBE_FUNCTION_ARN: !GetAtt ChaosProbeFunction.Arn
           COPILOT_MODEL: amazon.nova-lite-v1:0
           COPILOT_DAILY_QUESTIONS: !Ref CopilotDailyQuestions
       Policies:
@@ -199,6 +200,12 @@ Resources:
             - Effect: Allow   # Lambda sends async failures outside the function runtime
               Action: sqs:SendMessage
               Resource: !GetAtt AlertEvaluationDeadLetterQueue.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt ChaosProbeFunction.Arn
+              Condition:
+                ArnEquals:
+                  lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
       Events:
         # One route: the service ids contain "/" and ":", so the function does the routing.
         Any:
@@ -207,6 +214,41 @@ Resources:
             ApiId: !Ref HttpApi
             Method: ANY
             Path: /{proxy+}
+
+  ChaosProbeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-chaos'
+      Handler: backend.functions.chaos.simulator.probe_handler
+      Role: !GetAtt ChaosProbeRole.Arn
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref ChaosProbeLogGroup
+
+  ChaosProbeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WriteProbeLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${ChaosProbeLogGroup.Arn}:log-stream:*'
+
+  ChaosProbeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-chaos'
+      RetentionInDays: 14
 
   ApiLogGroup:
     Type: AWS::Logs::LogGroup

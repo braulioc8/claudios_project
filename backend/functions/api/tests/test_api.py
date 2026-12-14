@@ -11,6 +11,8 @@ import yaml
 
 from backend.functions.api.app import App, fixture
 from backend.functions.api.handler import (
+    _lambda_invoke_config,
+    _simulation_dynamo_config,
     _aws_client_config,
     _bedrock_client_config,
     _quota_client_config,
@@ -18,6 +20,11 @@ from backend.functions.api.handler import (
     respond,
 )
 from backend.functions.api.store import DynamoStore, MemoryStore
+from backend.functions.chaos.simulator import (
+    SimulationConfigurationError,
+    SimulationCoolingDown,
+    SimulationStartError,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 SCHEMAS = yaml.safe_load((ROOT / "contract" / "openapi.yaml").read_text(encoding="utf-8"))["components"]["schemas"]
@@ -35,13 +42,13 @@ class ApiTest(unittest.TestCase):
     def setUp(self):
         self.app = App(MemoryStore(), KEY)
 
-    def call(self, method, path, body=None, key=None, query=None):
+    def call(self, method, path, body=None, key=None, query=None, context=None):
         answer = respond(self.app, {
             "rawPath": path, "queryStringParameters": query,
             "headers": {"x-claudios-key": key} if key else {},
             "requestContext": {"http": {"method": method}},
             "body": json.dumps(body) if body is not None else None,
-        })
+        }, context)
         return answer["statusCode"], json.loads(answer["body"]) if "body" in answer else None
 
     def test_reads_follow_the_contract(self):
@@ -129,6 +136,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call("DELETE", path, key=KEY)[0], 404)
         self.assertEqual(self.call("PUT", path, RULE, KEY)[0], 404)
 
+    def test_unimplemented_cost_forecast_rules_are_rejected(self):
+        unsupported = {**RULE, "target": {"kind": "cost", "scope": "forecast-month"}}
+        status, body = self.call("POST", "/alert-rules", unsupported, KEY)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["code"], "invalid_request")
+        check("Error", body)
+
     def test_dashboard_is_saved_even_when_emptied(self):
         self.assertEqual(self.call("PUT", "/dashboard", {"widgets": []}, KEY)[0], 200)
         self.assertEqual(self.call("GET", "/dashboard")[1], {"widgets": []})
@@ -144,6 +158,90 @@ class ApiTest(unittest.TestCase):
                     check("Error", body)
         with self.assertRaises(ValueError):
             App(MemoryStore(), "")
+
+    def test_simulation_requires_key_and_returns_the_exact_contract_response(self):
+        started = {"scenario": "lambda-errors", "startedAt": "2026-12-13T20:00:00Z"}
+        simulator = mock.Mock(return_value={**started, "debug": "must-not-leak"})
+        self.app = App(MemoryStore(), KEY, simulator=simulator)
+        caller_arn = "arn:aws:lambda:us-east-2:123456789012:function:claudios-demo-api"
+        request = {"scenario": "lambda-errors", "probeFunctionArn": "arn:aws:lambda:us-east-1:999999999999:function:attacker"}
+
+        self.assertEqual(self.call("POST", "/simulate", request)[0], 401)
+        self.assertEqual(simulator.call_count, 0)
+        status, body = self.call("POST", "/simulate", request, KEY,
+                                 context=mock.Mock(invoked_function_arn=caller_arn))
+
+        self.assertEqual(status, 202)
+        self.assertEqual(body, started)
+        self.assertEqual(set(body), {"scenario", "startedAt"})
+        check("SimulationStarted", body)
+        simulator.assert_called_once_with("lambda-errors", caller_arn)
+
+    def test_simulation_rejects_invalid_and_unsupported_scenarios(self):
+        for request, expected_code in (
+            ({}, "invalid_request"), ({"scenario": None}, "invalid_request"),
+            ({"scenario": "unknown"}, "invalid_request"), ({"scenario": "cost-spike"}, "unsupported_scenario"),
+        ):
+            with self.subTest(request=request):
+                status, body = self.call("POST", "/simulate", request, KEY)
+                self.assertEqual(status, 400)
+                self.assertEqual(body["code"], expected_code)
+                check("Error", body)
+
+    def test_simulation_is_503_when_unconfigured_even_with_valid_scenario(self):
+        status, body = self.call("POST", "/simulate", {"scenario": "lambda-latency"}, KEY)
+        self.assertEqual(status, 503)
+        self.assertEqual(body["code"], "not_configured")
+        check("Error", body)
+
+    def test_simulation_cooldown_and_missing_runtime_configuration_are_mapped(self):
+        for error, expected_status, expected_code in (
+            (SimulationCoolingDown("wait"), 429, "cooldown"),
+            (SimulationConfigurationError("private configuration detail"), 503, "not_configured"),
+        ):
+            with self.subTest(expected_code=expected_code):
+                self.app = App(MemoryStore(), KEY, simulator=mock.Mock(side_effect=error))
+                status, body = self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)
+                self.assertEqual((status, body["code"]), (expected_status, expected_code))
+                check("Error", body)
+
+    def test_simulation_partial_failure_exposes_possible_effects_and_counts(self):
+        failure = SimulationStartError(accepted=2, attempted=3, reason="provider_error")
+        self.app = App(MemoryStore(), KEY, simulator=mock.Mock(side_effect=failure))
+        status, body = self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)
+        self.assertEqual(status, 502)
+        self.assertEqual(body["code"], "simulation_partial")
+        self.assertEqual(body["accepted"], 2)
+        self.assertEqual(body["attempted"], 3)
+        self.assertEqual(body["reason"], "provider_error")
+        self.assertTrue(body["partial"])
+        self.assertIn("pudo producir un incidente", body["message"])
+        check("Error", body)
+
+    def test_invalid_simulator_result_is_a_sanitized_502(self):
+        for invalid_result in (None, [], "unexpected",
+                               {"scenario": "lambda-errors", "startedAt": "not-a-date"}):
+            with self.subTest(result=invalid_result):
+                self.app = App(MemoryStore(), KEY, simulator=mock.Mock(return_value=invalid_result))
+                status, body = self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)
+                self.assertEqual(status, 502)
+                self.assertEqual(body["code"], "simulation_failed")
+                self.assertEqual(body["message"], "El simulador devolvió una respuesta no válida.")
+                check("Error", body)
+
+    def test_probe_invocation_clients_are_single_attempt_and_fit_the_scenario_budget(self):
+        errors = _lambda_invoke_config("lambda-errors")
+        self.assertEqual((errors.connect_timeout, errors.read_timeout), (1, 2.25))
+        self.assertEqual(errors.retries["total_max_attempts"], 1)
+
+        latency = _lambda_invoke_config("lambda-latency")
+        self.assertEqual((latency.connect_timeout, latency.read_timeout), (1, 8))
+        self.assertEqual(latency.retries["total_max_attempts"], 1)
+
+    def test_simulation_cooldown_client_has_a_short_single_attempt_budget(self):
+        config = _simulation_dynamo_config()
+        self.assertEqual((config.connect_timeout, config.read_timeout), (1, 2))
+        self.assertEqual(config.retries["total_max_attempts"], 1)
 
     def test_the_browser_preflight_needs_no_key(self):
         for path in ("/services", "/alert-rules", "/simulate"):
@@ -232,7 +330,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(app._store.get(f"rule#{rule['id']}")["notify"], ["demo@example.com"])
 
     def test_pending_and_unknown_routes(self):
-        self.assertEqual(self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)[0], 501)
+        self.assertEqual(self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)[0], 503)
         self.assertEqual(self.call("GET", "/nope")[0], 404)
         self.assertEqual(self.call("POST", "/services", key=KEY)[0], 404)
 
