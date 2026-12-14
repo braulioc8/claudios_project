@@ -2,12 +2,23 @@ import type { Api } from '../api/client'
 import type { AlertEvent, AlertRule, Scenario } from '../api/types'
 import { parseInstant } from './instant'
 
-/** The incidents the contract can start (`SimulationRequest.scenario`), in plain words. */
-export const SCENARIOS: { id: Scenario; label: string; hint: string; rule: string }[] = [
+/**
+ * The incidents the contract can start (`SimulationRequest.scenario`), in plain words.
+ * `demoOnly`: the live API refuses it on purpose (`UnsupportedSimulation` in #66: a real cost spike would be real money),
+ * so the board only offers it in demo mode and never sends it.
+ */
+export const SCENARIOS: { id: Scenario; label: string; hint: string; rule: string; demoOnly?: true }[] = [
   { id: 'lambda-errors', label: 'Errores en una función', hint: 'Una función falla varias veces seguidas.', rule: 'los errores de la función de prueba' },
   { id: 'lambda-latency', label: 'Función lenta', hint: 'Una función tarda más de lo normal en responder.', rule: 'la duración de la función de prueba' },
-  { id: 'cost-spike', label: 'Pico de gasto', hint: 'El gasto del mes sube de golpe.', rule: 'el gasto del mes' },
+  { id: 'cost-spike', label: 'Pico de gasto', hint: 'El gasto del mes sube de golpe.', rule: 'el gasto del mes', demoOnly: true },
 ]
+
+/** Whether the board may start `scenario` in this mode. Live, a demo-only scenario is never sent to the API. */
+export const canSimulate = (scenario: Scenario, mode: Api['mode']): boolean =>
+  mode === 'demo' || !SCENARIOS.find((s) => s.id === scenario)?.demoOnly
+
+/** Why a demo-only scenario is not offered live. */
+export const DEMO_ONLY_TEXT = 'Solo en modo demostración: provocarlo en vivo generaría un gasto real en AWS.'
 
 /**
  * The simulator provokes a function of its own, named `<stack>-chaos` when deployed (`claudios-demo-chaos`; PR #53's
