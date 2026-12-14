@@ -9,7 +9,7 @@ import { Async } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
 import { AwsConnect } from '../ui/AwsConnect'
 import { TeamKeyField } from '../ui/TeamKeyField'
-import { Chip } from '../ui/Badges'
+import { Chip, ProvenanceBadge } from '../ui/Badges'
 import { Icon, providerIcon, providerName } from '../ui/Icon'
 
 // AWS has its own card (ui/AwsConnect.tsx): its connection has two steps and does not go through a redirect.
@@ -57,7 +57,7 @@ export function Conectar() {
                 <ul className="grid grid-2">
                   {connections.map((c) => (
                     <li key={c.id} className="card">
-                      <div className="service-top"><span className="service-name"><Icon name={providerIcon(c.provider)} size={20} />{c.name}</span>{statusChip(c)}</div>
+                      <div className="service-top"><span className="service-name"><Icon name={providerIcon(c.provider)} size={20} />{c.name}</span><span className="chips">{api.mode === 'demo' && <ProvenanceBadge origin="demo" />}{statusChip(c)}</span></div>
                       <p className="muted small">{providerName(c.provider)}{c.lastSyncAt ? ` · última lectura ${relativeTime(c.lastSyncAt)}` : ''}</p>
                       {c.error && <p className="field-error"><Icon name="alert-triangle" size={14} /> {c.error}</p>}
                     </li>

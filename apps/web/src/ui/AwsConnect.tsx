@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { api } from '../api/client'
 import type { Connection } from '../api/types'
-import { DEFAULT_REGION, beginAwsConnection, clearPending, expiresAt, finishAwsConnection, readPending, type PendingConnect } from '../lib/awsConnect'
+import { DEFAULT_REGION, EXPIRED_MESSAGE, beginAwsConnection, clearPending, expiresAt, finishAwsConnection, loadPending, type PendingConnect } from '../lib/awsConnect'
 import { clock } from '../lib/format'
 import { tabStorage } from '../lib/tabStorage'
+import { ProvenanceBadge } from './Badges'
 import { Icon } from './Icon'
 
 const READS = ['Costos del mes', 'Métricas y errores de tus servicios']
@@ -16,17 +17,21 @@ const EXAMPLE_ROLE = 'arn:aws:iam::123456789012:role/claudios-demo'
  */
 export function AwsConnect({ onConnected }: { onConnected: (connection: Connection) => void }) {
   const demo = api.mode === 'demo'
-  const store = tabStorage()
-  const [pending, setPending] = useState<PendingConnect | undefined>(() => readPending(store, Date.now()))
+  // The demo leaves nothing in the tab: reloading starts it over.
+  const store = demo ? undefined : tabStorage()
+  const [first] = useState(() => loadPending(store, Date.now()))
+  const [pending, setPending] = useState<PendingConnect | undefined>(first.pending)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  // A link that ran out of time while the page was closed is said, not silently dropped.
+  const [error, setError] = useState(first.expired ? EXPIRED_MESSAGE : '')
+  const [errorField, setErrorField] = useState<'roleArn' | 'regions' | undefined>()
   const [done, setDone] = useState('')
   const [roleArn, setRoleArn] = useState('')
   const [name, setName] = useState('')
   const [regions, setRegions] = useState(DEFAULT_REGION)
 
   async function start() {
-    setBusy(true); setError(''); setDone('')
+    setBusy(true); setError(''); setErrorField(undefined); setDone('')
     const result = await beginAwsConnection(api, store, Date.now())
     if (result.ok) setPending(result.pending); else setError(result.message)
     setBusy(false)
@@ -35,7 +40,7 @@ export function AwsConnect({ onConnected }: { onConnected: (connection: Connecti
   async function register(event: React.FormEvent) {
     event.preventDefault()
     if (!pending) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setErrorField(undefined)
     const result = await finishAwsConnection(api, store, pending, { roleArn, name, regions })
     if (result.ok) {
       setPending(undefined); setRoleArn(''); setName('')
@@ -43,13 +48,13 @@ export function AwsConnect({ onConnected }: { onConnected: (connection: Connecti
         ? `Listo: «${result.connection.name}» quedó conectada como cuenta de ejemplo. En modo demostración no se guarda nada.`
         : `Listo: «${result.connection.name}» quedó conectada. Ya puedes ver sus servicios en el Panel.`)
       onConnected(result.connection)
-    } else setError(result.message)
+    } else { setError(result.message); setErrorField(result.field) }
     setBusy(false)
   }
 
   function startOver() {
     clearPending(store)
-    setPending(undefined); setError(''); setRoleArn('')
+    setPending(undefined); setError(''); setErrorField(undefined); setRoleArn('')
   }
 
   return (
@@ -66,7 +71,7 @@ export function AwsConnect({ onConnected }: { onConnected: (connection: Connecti
         </ol>
       </div>
 
-      {done && <p className="field-ok" role="status"><Icon name="circle-check" size={14} /> {done}</p>}
+      {done && <p className="field-ok" role="status"><Icon name="circle-check" size={14} /> {demo && <ProvenanceBadge origin="demo" />} {done}</p>}
 
       {!pending ? (
         <div><button className="btn btn-primary" type="button" onClick={start} disabled={busy}>Empezar a conectar AWS</button></div>
@@ -85,11 +90,11 @@ export function AwsConnect({ onConnected }: { onConnected: (connection: Connecti
             </div>
           )}
           <label>Identificador del rol (RoleArn)
-            <input value={roleArn} onChange={(e) => setRoleArn(e.target.value)} placeholder="arn:aws:iam::<12 dígitos>:role/…" autoComplete="off" spellCheck={false} aria-invalid={error !== ''} aria-describedby={error ? 'aws-error' : undefined} />
+            <input value={roleArn} onChange={(e) => setRoleArn(e.target.value)} placeholder="arn:aws:iam::<12 dígitos>:role/…" autoComplete="off" spellCheck={false} aria-invalid={errorField === 'roleArn'} aria-describedby={errorField === 'roleArn' ? 'aws-error' : undefined} />
           </label>
           <div className="fields">
             <label>Nombre (opcional)<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Mi cuenta de pruebas" maxLength={80} /></label>
-            <label>Regiones<input value={regions} onChange={(e) => setRegions(e.target.value)} spellCheck={false} /></label>
+            <label>Regiones<input value={regions} onChange={(e) => setRegions(e.target.value)} spellCheck={false} aria-invalid={errorField === 'regions'} aria-describedby={errorField === 'regions' ? 'aws-error' : undefined} /></label>
           </div>
           <div aria-live="polite">{error && <p id="aws-error" className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {error}</p>}</div>
           <div className="actions">

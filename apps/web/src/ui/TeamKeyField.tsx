@@ -23,14 +23,14 @@ export function TeamKeyField() {
       {saved ? (
         <>
           <p className="field-ok" role="status"><Icon name="circle-check" size={14} /> Clave guardada en esta pestaña.</p>
-          <p className="muted small">Se borra al cerrar la pestaña. No se muestra ni se envía en ninguna dirección.</p>
+          <p className="muted small">Se borra al cerrar la pestaña. No se vuelve a mostrar: solo viaja en el encabezado de las peticiones a la API.</p>
           <div><button className="btn btn-secondary" type="button" onClick={teamKey.clear}>Quitar la clave</button></div>
         </>
       ) : (
         <form className="form" onSubmit={save} noValidate>
           <p className="muted small">La API la pide para conectar cuentas y para cualquier cambio. Pídesela a quien despliega la API. Se guarda solo en esta pestaña y se borra al cerrarla.</p>
           <label>Clave
-            <input type="password" name="clave-del-equipo" autoComplete="off" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={error !== ''} aria-describedby={error ? 'clave-error' : undefined} />
+            <input type="password" name="clave-del-equipo" autoComplete="new-password" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={error !== ''} aria-describedby={error ? 'clave-error' : undefined} />
           </label>
           <div aria-live="polite">{error && <p id="clave-error" className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {error}</p>}</div>
           <div><button className="btn btn-primary" type="submit"><Icon name="lock" size={16} /> Guardar la clave</button></div>

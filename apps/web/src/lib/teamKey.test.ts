@@ -73,6 +73,13 @@ describe('createTeamKey', () => {
     holder.clear()
     expect(holder.get()).toBe('')
   })
+  it('ignores a value in the storage that fetch could not send (put there by something else)', () => {
+    const store = fakeStore()
+    store.setItem('claudios.team-key', 'clave con espacio')
+    expect(createTeamKey(store).get()).toBe('')
+    store.setItem('claudios.team-key', 'clavé')
+    expect(createTeamKey(store).get()).toBe('')
+  })
   it('without any storage (undefined) it also keeps the key in memory', () => {
     const holder = createTeamKey(undefined)
     holder.save('k-1')

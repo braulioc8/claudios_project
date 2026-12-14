@@ -28,7 +28,9 @@ export function createTeamKey(store: TabStore | undefined) {
 
   function get(): string {
     try {
-      return store?.getItem(STORAGE_KEY) ?? memory
+      const stored = store?.getItem(STORAGE_KEY)
+      // What is in the storage may have been put there by something else: a value fetch cannot send is as good as none.
+      return stored && checkTeamKey(stored).ok ? stored : memory
     } catch {
       return memory
     }

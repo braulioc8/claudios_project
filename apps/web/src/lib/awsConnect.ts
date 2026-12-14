@@ -10,9 +10,11 @@ import type { TabStore } from './tabStorage'
  * The API keeps the pending connection for one hour. These functions hold the logic of both steps, so the screen only draws it.
  */
 
-// Same patterns as the API (backend/connectors/aws/auth.py), so a typo is explained before sending.
+// The patterns of the API (backend/connectors/aws/auth.py), so a typo is explained before sending.
 export const ROLE_ARN = /^arn:aws:iam::[0-9]{12}:role\/[A-Za-z0-9+=,.@_/-]+$/
 export const REGION = /^[a-z]{2}(?:-gov)?-[a-z]+-\d+$/
+// Looks like a region, but the API refuses to connect these partitions (China and GovCloud).
+export const UNSUPPORTED_REGION = /^(?:cn|us-gov)-/
 export const DEFAULT_REGION = 'us-east-2'
 export const LINK_VALID_MS = 60 * 60 * 1000
 
@@ -20,22 +22,33 @@ const NETWORK_MESSAGE = 'No pudimos hablar con la API. Revisa tu conexión e int
 export const describeError = (err: unknown): string => (err instanceof ApiError ? err.message : NETWORK_MESSAGE)
 
 export interface RegistrationForm { roleArn: string; name: string; regions: string }
-export type Built = { ok: true; request: AwsConnectionRequest } | { ok: false; message: string }
+/** `field` says which input the problem is in, when we know it. */
+export type Failure = { ok: false; message: string; field?: 'roleArn' | 'regions' }
+export type Built = { ok: true; request: AwsConnectionRequest } | Failure
 
-/** Regions typed as "us-east-2, eu-west-1": without duplicates, and the ones that do not look like a region apart. */
-export function parseRegions(text: string): { regions: string[]; invalid: string[] } {
+/**
+ * Regions typed as "us-east-2, eu-west-1", without duplicates. `invalid` do not look like a region;
+ * `unsupported` do, but the API refuses them.
+ */
+export function parseRegions(text: string): { regions: string[]; invalid: string[]; unsupported: string[] } {
   const wanted = [...new Set(text.split(/[\s,;]+/).filter(Boolean))]
-  return { regions: wanted.filter((r) => REGION.test(r)), invalid: wanted.filter((r) => !REGION.test(r)) }
+  const valid = wanted.filter((r) => REGION.test(r))
+  return {
+    regions: valid.filter((r) => !UNSUPPORTED_REGION.test(r)),
+    invalid: wanted.filter((r) => !REGION.test(r)),
+    unsupported: valid.filter((r) => UNSUPPORTED_REGION.test(r)),
+  }
 }
 
 export function buildRegistration(form: RegistrationForm, externalId: string): Built {
   const roleArn = form.roleArn.trim()
-  if (!roleArn) return { ok: false, message: 'Pega el identificador del rol (RoleArn) de la pila que creaste.' }
+  if (!roleArn) return { ok: false, field: 'roleArn', message: 'Pega el identificador del rol (RoleArn) de la pila que creaste.' }
   if (!ROLE_ARN.test(roleArn)) {
-    return { ok: false, message: 'Ese identificador no tiene el formato de un rol de AWS. Debe verse así: arn:aws:iam::<12 dígitos>:role/<nombre>. Cópialo de la pestaña «Salidas» de la pila, en el valor «RoleArn».' }
+    return { ok: false, field: 'roleArn', message: 'Ese identificador no tiene el formato de un rol de AWS. Debe verse así: arn:aws:iam::<12 dígitos>:role/<nombre>. Cópialo de la pestaña «Salidas» de la pila, en el valor «RoleArn».' }
   }
-  const { regions, invalid } = parseRegions(form.regions)
-  if (invalid.length > 0) return { ok: false, message: `«${invalid[0]}» no parece el nombre de una región de AWS. Escríbelas separadas por comas, por ejemplo: ${DEFAULT_REGION}.` }
+  const { regions, invalid, unsupported } = parseRegions(form.regions)
+  if (invalid.length > 0) return { ok: false, field: 'regions', message: `«${invalid[0]}» no parece el nombre de una región de AWS. Escríbelas separadas por comas, por ejemplo: ${DEFAULT_REGION}.` }
+  if (unsupported.length > 0) return { ok: false, field: 'regions', message: `«${unsupported[0]}» es una región de China o de GovCloud y todavía no se puede conectar. Usa una región estándar, por ejemplo: ${DEFAULT_REGION}.` }
   const name = form.name.trim()
   // An empty name is refused by the API, and left out it gets the default one.
   return { ok: true, request: { roleArn, externalId, ...(name ? { name } : {}), regions: regions.length > 0 ? regions : [DEFAULT_REGION] } }
@@ -62,8 +75,13 @@ export function clearPending(store: TabStore | undefined): void {
   }
 }
 
-/** The pending connection of this tab, or undefined when there is none, it expired or what was saved is not ours. */
-export function readPending(store: TabStore | undefined, now: number): PendingConnect | undefined {
+export const EXPIRED_MESSAGE = 'El enlace que abriste venció (dura una hora). Empieza de nuevo: se crea una pila nueva, y la anterior puedes borrarla en CloudFormation.'
+
+/**
+ * The pending connection of this tab. `expired` tells it was there and ran out of time, so the screen can say so
+ * instead of silently starting from zero. What is not a pending connection of ours (damaged, edited) is just forgotten.
+ */
+export function loadPending(store: TabStore | undefined, now: number): { pending?: PendingConnect; expired: boolean } {
   let value: Partial<PendingConnect> | undefined
   try {
     const raw = store?.getItem(PENDING_KEY)
@@ -71,14 +89,20 @@ export function readPending(store: TabStore | undefined, now: number): PendingCo
   } catch {
     value = undefined
   }
-  const valid = value && typeof value.externalId === 'string' && value.externalId !== '' && typeof value.startedAt === 'number'
-    && typeof value.url === 'string' && safeRedirectUrl(value.url) !== null && now - value.startedAt < LINK_VALID_MS
-  if (!valid) {
+  const ours = !!value && typeof value.externalId === 'string' && value.externalId !== '' && typeof value.startedAt === 'number'
+    && typeof value.url === 'string' && safeRedirectUrl(value.url) !== null
+  if (!ours) {
     clearPending(store)
-    return undefined
+    return { expired: false }
   }
-  return value as PendingConnect
+  if (now - (value as PendingConnect).startedAt >= LINK_VALID_MS) {
+    clearPending(store)
+    return { expired: true }
+  }
+  return { pending: value as PendingConnect, expired: false }
 }
+
+export const readPending = (store: TabStore | undefined, now: number): PendingConnect | undefined => loadPending(store, now).pending
 
 export const expiresAt = (pending: PendingConnect): string => new Date(pending.startedAt + LINK_VALID_MS).toISOString()
 
@@ -102,7 +126,7 @@ export async function beginAwsConnection(api: Pick<Api, 'startConnection'>, stor
   return { ok: true, pending }
 }
 
-export type Finished = { ok: true; connection: Connection } | { ok: false; message: string }
+export type Finished = { ok: true; connection: Connection } | Failure
 
 /** Step 2: register the account. If the API refuses, the pending connection stays so the person can fix the role and retry. */
 export async function finishAwsConnection(

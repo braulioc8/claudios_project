@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import type { Connection, ConnectStart } from '../api/types'
 import {
-  LINK_VALID_MS, ROLE_ARN, beginAwsConnection, buildRegistration, clearPending, expiresAt, finishAwsConnection, parseRegions,
-  readPending, savePending,
+  EXPIRED_MESSAGE, LINK_VALID_MS, ROLE_ARN, beginAwsConnection, buildRegistration, clearPending, expiresAt, finishAwsConnection,
+  loadPending, parseRegions, readPending, savePending,
 } from './awsConnect'
 import type { TabStore } from './tabStorage'
 
@@ -34,13 +34,16 @@ describe('ROLE_ARN', () => {
 
 describe('parseRegions', () => {
   it('splits by commas or spaces and drops duplicates', () => {
-    expect(parseRegions('us-east-2, eu-west-1 us-east-2')).toEqual({ regions: ['us-east-2', 'eu-west-1'], invalid: [] })
+    expect(parseRegions('us-east-2, eu-west-1 us-east-2')).toEqual({ regions: ['us-east-2', 'eu-west-1'], invalid: [], unsupported: [] })
   })
   it('sets apart what does not look like a region', () => {
-    expect(parseRegions('us-east-2, mundo, US-EAST-1')).toEqual({ regions: ['us-east-2'], invalid: ['mundo', 'US-EAST-1'] })
+    expect(parseRegions('us-east-2, mundo, US-EAST-1')).toEqual({ regions: ['us-east-2'], invalid: ['mundo', 'US-EAST-1'], unsupported: [] })
+  })
+  it('sets apart the China and GovCloud regions: they look like regions but the API refuses to connect them', () => {
+    expect(parseRegions('us-east-2, cn-north-1, us-gov-west-1')).toEqual({ regions: ['us-east-2'], invalid: [], unsupported: ['cn-north-1', 'us-gov-west-1'] })
   })
   it('an empty text has no regions and nothing invalid', () => {
-    expect(parseRegions('  ')).toEqual({ regions: [], invalid: [] })
+    expect(parseRegions('  ')).toEqual({ regions: [], invalid: [], unsupported: [] })
   })
 })
 
@@ -66,6 +69,19 @@ describe('buildRegistration', () => {
     const result = buildRegistration({ roleArn: ARN, name: '', regions: 'us-east-2, marte' }, EXTERNAL_ID)
     expect(result.ok === false && result.message).toContain('marte')
   })
+  it('says a China or GovCloud region cannot be connected, instead of letting the API answer with a message about the link', () => {
+    for (const region of ['cn-north-1', 'us-gov-west-1']) {
+      const result = buildRegistration({ roleArn: ARN, name: '', regions: `us-east-2, ${region}` }, EXTERNAL_ID)
+      expect(result).toMatchObject({ ok: false, field: 'regions' })
+      expect(result.ok === false && result.message).toContain(region)
+      expect(result.ok === false && result.message).toContain('GovCloud')
+    }
+  })
+  it('says in which input the problem is, so the screen marks only that one', () => {
+    expect(buildRegistration({ roleArn: '', name: '', regions: '' }, EXTERNAL_ID)).toMatchObject({ field: 'roleArn' })
+    expect(buildRegistration({ roleArn: 'x', name: '', regions: '' }, EXTERNAL_ID)).toMatchObject({ field: 'roleArn' })
+    expect(buildRegistration({ roleArn: ARN, name: '', regions: 'marte' }, EXTERNAL_ID)).toMatchObject({ field: 'regions' })
+  })
 })
 
 describe('the pending connection of the tab', () => {
@@ -90,6 +106,18 @@ describe('the pending connection of the tab', () => {
       expect(readPending(store, NOW), bad).toBeUndefined()
       expect(store.data.size, bad).toBe(0)
     }
+  })
+  it('tells apart a pending connection that ran out of time from one that was never there, so the screen can say it', () => {
+    const store = fakeStore()
+    savePending(store, pending)
+    expect(loadPending(store, NOW + LINK_VALID_MS)).toEqual({ expired: true })
+    expect(store.data.size).toBe(0)
+    expect(loadPending(store, NOW + LINK_VALID_MS)).toEqual({ expired: false })   // already forgotten
+    store.setItem('claudios.aws-pending', 'no es json')
+    expect(loadPending(store, NOW)).toEqual({ expired: false })                    // damaged: not expired, just not ours
+    savePending(store, pending)
+    expect(loadPending(store, NOW)).toEqual({ pending, expired: false })
+    expect(EXPIRED_MESSAGE).toContain('una hora')
   })
   it('works without any storage', () => {
     expect(() => savePending(undefined, pending)).not.toThrow()
@@ -169,5 +197,11 @@ describe('finishAwsConnection', () => {
     const result = await finishAwsConnection(api, store, pending, form)
     expect(result.ok === false && result.message).toContain('No pudimos hablar con la API')
     expect(readPending(store, NOW)).toEqual(pending)
+  })
+  it('passes on which input a local problem is in, and leaves it out when the API is the one that refuses', async () => {
+    const local = await finishAwsConnection({ registerAwsConnection: vi.fn() }, fakeStore(), pending, { ...form, roleArn: 'mi-rol' })
+    expect(local).toMatchObject({ ok: false, field: 'roleArn' })
+    const remote = await finishAwsConnection({ registerAwsConnection: vi.fn().mockRejectedValue(new ApiError(400, 'invalid_request', 'Revisa el ARN.')) }, fakeStore(), pending, form)
+    expect(remote).toEqual({ ok: false, message: 'Revisa el ARN.' })
   })
 })
