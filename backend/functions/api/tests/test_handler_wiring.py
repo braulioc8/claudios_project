@@ -25,6 +25,7 @@ class HandlerWiringTests(unittest.TestCase):
         "DASHBOARD_URL": "https://example.test",
         "ALERT_EMAIL": "notify@example.test",
         "PUBLIC_AWS_CONNECTION_ID": "aws-demo",
+        "PUBLIC_CONNECTION_IDS": "firebase-demo, supabase-demo",
         "COPILOT_MODEL": "amazon.nova-lite-v1:0",
         "COPILOT_DAILY_QUESTIONS": "10",
     }, clear=False)
@@ -49,6 +50,7 @@ class HandlerWiringTests(unittest.TestCase):
 
         self.assertEqual(app._alert_email, "notify@example.test")
         self.assertEqual(app._public_aws_connection_id, "aws-demo")
+        self.assertEqual(app._public_connection_ids, {"firebase-demo", "supabase-demo"})
         self.assertIs(app._copilot, copilot_factory.return_value)
         accounts_factory.assert_called_once_with("demo", connections, {"aws": aws_provider})
 

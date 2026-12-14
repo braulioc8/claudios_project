@@ -54,6 +54,7 @@ _UNIT_MAP: dict[str, str] = {
     "s": "Seconds",
     "%": "Percent",
 }
+HISTORY = timedelta(days=42)   # Cloud Monitoring keeps at least six weeks of these metrics
 # Units the dashboard does not show, converted to one it does.
 _UNIT_SCALE: dict[str, tuple[str, float]] = {
     "ns": ("Milliseconds", 1e-6),
@@ -353,6 +354,22 @@ def _build_descriptor(
     return out
 
 
+def _had_activity(http_client: HttpClient, access_token: str, project_id: str, service_key: str, moment: datetime) -> bool:
+    """Whether any key metric of the service has data in the history Cloud Monitoring keeps."""
+    url = f"{CLOUD_MONITORING_BASE}/projects/{project_id}/timeSeries"
+    for entry in _CURATED_METRICS[service_key]:
+        payload = _api_request(http_client, "GET", url, access_token, params={
+            "filter": _build_monitoring_filter(entry["metric"], None),
+            "interval.startTime": _iso(moment - HISTORY),
+            "interval.endTime": _iso(moment),
+            "view": "HEADERS",
+            "pageSize": "1",
+        })
+        if payload.get("timeSeries"):
+            return True
+    return False
+
+
 def discover(
     connection: Mapping[str, Any],
     *,
@@ -363,7 +380,8 @@ def discover(
 ) -> list[dict[str, Any]]:
     """Discover active Firebase services via Firebase Management API and Cloud Monitoring."""
     conn_id, project_id = _validate_connection(connection)
-    fetched_at = _iso(_utc_moment(now))
+    moment = _utc_moment(now)
+    fetched_at = _iso(moment)
 
     # Verify Firebase project state through paginated Firebase Management API.
     matched_project: Mapping[str, Any] | None = None
@@ -390,9 +408,9 @@ def discover(
 
     health = _map_project_health(matched_project.get("state"))
 
-    # A service is in use when one of its metrics has recent data (about 25 hours). Without activeOnly, Google
-    # lists every metric it offers, used or not.
-    found_services: set[str] = set()
+    # activeOnly keeps the metrics with data in about the last 25 hours; without it Google lists every metric it
+    # offers, used or not. A service that was used before that stays listed, with its health unknown.
+    found_services: dict[str, str] = {}
     descriptors_url = f"{CLOUD_MONITORING_BASE}/projects/{project_id}/metricDescriptors"
     for svc_key, (_, metric_prefix) in _SERVICE_META.items():
         params = {"filter": f'metric.type = starts_with("{metric_prefix}")', "activeOnly": "true"}
@@ -400,7 +418,9 @@ def discover(
         if raw_descs is not None and not isinstance(raw_descs, list):
             raise FirebaseApiError("malformed_payload", "Cloud Monitoring 'metricDescriptors' must be a list")
         if any(isinstance(item, Mapping) and str(item.get("type")).startswith(metric_prefix) for item in raw_descs or []):
-            found_services.add(svc_key)
+            found_services[svc_key] = health
+        elif _had_activity(http_client, access_token, project_id, svc_key, moment):
+            found_services[svc_key] = "unknown"
 
     services: list[dict[str, Any]] = []
     for svc_key, (display_name, _) in _SERVICE_META.items():
@@ -413,7 +433,7 @@ def discover(
             "key": svc_key,
             "name": display_name,
             "resourceCount": 1,
-            "health": health,
+            "health": found_services[svc_key],
             "curated": True,
             "provenance": {"origin": "real", "fetchedAt": fetched_at},
         })

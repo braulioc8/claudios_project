@@ -61,19 +61,20 @@ Se puede usar cualquier lenguaje de programación.
   - Debe **explicar cómo se usaron los servicios de AWS**.
   - Puede mostrar fragmentos de código sin información sensible.
 
-## Evaluación (§8)
-El reglamento dice que los criterios y sus porcentajes se darían a conocer antes del comienzo del hackathon, pero no
-los incluye, y **no aparecen en la página oficial del evento ni en otra fuente pública que pudimos leer** (12-12-2026).
-Lo más probable es que estén en el Discord oficial o en el video de arranque del evento; sin verificar. La decisión del
-jurado (designado por AWS y Código Facilito) es final.
-- **No usar** el "35 % AWS" que circuló en el chat del equipo: viene de una respuesta de IA pegada, sin fuente.
-- Pista de otra edición (el primer hackathon de Código Facilito con Kiro y AWS, agosto de 2026): evaluó primero un jurado
-  de Código Facilito y luego jueces finalistas de AWS, con cuatro criterios (impacto tecnológico, innovación, software
-  funcional y entregables) y un bono por usar servicios de AWS o Kiro, sin porcentajes. Dos de los tres ganadores se
-  construyeron sobre Amazon Bedrock con Claude. Fuente: https://codigofacilito.com/articulos/hackathon-kiro-aws-2026.
-  No es un dato de esta edición.
-- Cuando alguien consiga los criterios reales, se escriben aquí con su fuente y fecha.
-- Detalle y fuentes: `docs/research/criterios-jurado-y-toolkit.md`.
+## Evaluación (§9)
+
+Fuente: sección 9, «Criterios de Evaluación», del material oficial compartido por el equipo el 14 de diciembre de 2026.
+
+| Criterio | Peso | Qué evalúa |
+|---|---:|---|
+| **Impacto tecnológico** | **25 %** | La relevancia de la propuesta para resolver un problema determinado y el valor que aporta en entornos de desarrollo, empresas o educación. |
+| **Innovación** | **25 %** | La eficiencia de la propuesta frente a soluciones actuales: ventaja técnica en rendimiento, consumo de recursos, escalabilidad o facilidad de mantenimiento. Se valoran, pero no son obligatorios, diagramas de arquitectura, casos de uso u otras representaciones visuales. |
+| **Uso de servicios de AWS** | **35 %** | Los servicios de AWS evidenciados en la arquitectura y las herramientas utilizadas. Se sugieren, entre otros, Amazon S3, Amazon Bedrock, Amazon SageMaker, AWS Lambda, Amazon RDS, Amazon DynamoDB, Amazon Aurora, Amazon EC2 y AWS Amplify. |
+| **Software funcional y entregables** | **15 %** | Que el proyecto final sea funcional y operativo, y entregue un repositorio público de GitHub con README, un enlace a una demo web funcional y un video de presentación por equipo. El video debe mostrar objetivos, componentes principales y una demo funcional; durar como máximo 5 minutos (excederlo descalifica al proyecto); y explicar cómo se usaron los servicios de AWS. Se pueden mostrar fragmentos de código sin información sensible. |
+
+La decisión del jurado es final, definitiva e inapelable.
+
+Detalle de la investigación del toolkit de integración: `docs/research/criterios-jurado-y-toolkit.md`.
 
 ## Otros puntos que nos afectan
 - Equipos de 1 a 4 personas (§2). Los premios son individuales e iguales para cada integrante (§10).

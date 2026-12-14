@@ -48,10 +48,13 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   desarrollo local se puede usar `SUPABASE_CLIENT_SECRET` en un `.env` ignorado por Git.
   El paso a paso de Google está en [«Configurar Firebase»](#configurar-firebase-paso-a-paso).
 - **Lecturas públicas:** cualquiera que tenga la URL puede consultar servicios, métricas, costos del mes y registros
-  únicamente de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, las cuentas reales
-  no se muestran a lectores anónimos. Pedir explícitamente otra conexión devuelve `401`. Supabase y Firebase solo se
-  devuelven en lecturas con la clave del equipo; no conectes proyectos ajenos a una demo pública hasta que exista
-  autenticación de usuario.
+  de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, esa cuenta no se muestra a
+  lectores anónimos. Pedir explícitamente una conexión privada devuelve `401`.
+- **Mostrar Supabase y Firebase sin clave:** después de conectarlos, copia sus `id` de
+  `curl -H "x-claudios-key: <clave>" <ApiUrl>/connections` y actualiza la pila con
+  `"PublicConnectionIds=<id de Supabase>,<id de Firebase>"`, conservando los demás parámetros. Cualquiera verá el nombre
+  del proyecto, sus servicios, sus métricas y sus alertas. Sus registros siguen pidiendo la clave, porque pueden traer
+  datos de la aplicación. No agregues proyectos ajenos. Para ocultarlos, deja el parámetro vacío.
 - El asistente usa Amazon Bedrock y se puede preguntar sin clave. `"CopilotDailyQuestions=<n>"` limita las preguntas por día
   entre todos (200 si no se indica; 0 lo apaga).
 - Leer es público. Todo lo que cambia algo exige la clave en el encabezado `x-claudios-key`.

@@ -467,8 +467,8 @@ class FirebaseConnectorTests(unittest.TestCase):
                     }),
                 ),
                 (200, json.dumps({"metricDescriptors": [{"type": "firebasehosting.googleapis.com/storage/total_bytes"}]})),
-                (200, "{}"),   # Auth: no recent data
-                (200, "{}"),   # Functions: no recent data
+                (200, "{}"),   # Auth: nothing recent
+                (200, "{}"),   # Functions: nothing recent
                 (
                     200,
                     json.dumps({
@@ -488,14 +488,24 @@ class FirebaseConnectorTests(unittest.TestCase):
                     }),
                 ),
             ],
+            ("GET", "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/timeSeries"): [
+                (200, "{}"),   # Auth: no sign-ins
+                (200, json.dumps({"timeSeries": [{"metric": {}}]})),   # but it sent SMS weeks ago
+                (200, "{}"),   # Functions: never used
+                (200, "{}"),
+            ],
         })
 
         services = discover(self.connection, access_token="tok", http_client=http, now=self.now)
         self.assertEqual([], list(_schema_validator("Service", is_list=True).iter_errors(services)))
-        self.assertEqual([s["key"] for s in services], ["firebase/firestore", "firebase/hosting"])
-        self.assertEqual(services[0]["health"], "ok")
+        self.assertEqual([s["key"] for s in services], ["firebase/firestore", "firebase/hosting", "firebase/auth"])
+        self.assertEqual([s["health"] for s in services], ["ok", "ok", "unknown"])
+        history = [c for c in http.calls if c["url"].endswith("/timeSeries")]
+        self.assertEqual(len(history), 4)
+        self.assertEqual((history[0]["params"]["interval.startTime"], history[0]["params"]["view"]),
+                         ((self.now - timedelta(days=42)).isoformat().replace("+00:00", "Z"), "HEADERS"))
         self.assertEqual(
-            [(c["params"]["activeOnly"], c["params"]["filter"]) for c in http.calls[1:]],
+            [(c["params"]["activeOnly"], c["params"]["filter"]) for c in http.calls if "activeOnly" in (c["params"] or {})],
             [("true", f'metric.type = starts_with("{prefix}.googleapis.com/")')
              for prefix in ("firestore", "firebasehosting", "identitytoolkit", "cloudfunctions")],
         )
