@@ -38,7 +38,10 @@ _SERVICE_META: dict[str, tuple[str, str]] = {
 }
 
 _SERVICE_LOG_FILTERS: dict[str, str] = {
-    "firebase/firestore": 'resource.type=("firestore.googleapis.com/Database" OR "datastore_database")',
+    "firebase/firestore": (
+        '(protoPayload.serviceName="firestore.googleapis.com"'
+        ' OR resource.type=("firestore.googleapis.com/Database" OR "datastore_database"))'
+    ),
     "firebase/hosting": 'logName:"firebasehosting.googleapis.com"',
     "firebase/auth": 'logName:"identitytoolkit.googleapis.com"',
     "firebase/functions": 'resource.type=("cloud_function" OR "cloud_run_revision")',
@@ -618,7 +621,8 @@ def query(
                 break
             page_token = next_tok
 
-        unit, scale = _convert_unit(source_unit)
+        # SampleCount counts points, whatever unit they have.
+        unit, scale = _convert_unit(source_unit) if stat != "SampleCount" else ("Count", 1.0)
         # Cloud Monitoring returns points newest-first; sort chronologically ascending for the contract.
         ordered_points = [
             {"t": _iso(ts_dt), "v": _aggregate_values(vals, stat) * scale}
@@ -628,7 +632,7 @@ def query(
         results.append({
             "ref": dict(ref),
             "label": descriptor["label"],
-            "unit": unit if source_unit else descriptor["unit"],
+            "unit": unit if source_unit or stat == "SampleCount" else descriptor["unit"],
             "periodSeconds": period_seconds,
             "points": ordered_points,
             "provenance": {"origin": "real", "fetchedAt": fetched_at},
@@ -650,7 +654,9 @@ def _log_level_from_entry(entry: Mapping[str, Any]) -> str:
 def _log_service_from_entry(entry: Mapping[str, Any], default_service: str | None) -> str:
     resource_type = str((entry.get("resource") or {}).get("type") or "")
     log_name = str(entry.get("logName") or "")
-    combined = f"{resource_type} {log_name}".lower()
+    audit = entry.get("protoPayload")
+    audited = str(audit.get("serviceName") or "") if isinstance(audit, Mapping) else ""
+    combined = f"{resource_type} {log_name} {audited}".lower()
     if "firestore" in combined or "datastore" in combined:
         return "firebase/firestore"
     if "hosting" in combined:

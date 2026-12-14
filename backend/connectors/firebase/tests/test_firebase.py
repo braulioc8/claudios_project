@@ -621,6 +621,12 @@ class FirebaseConnectorTests(unittest.TestCase):
                 self.assertAlmostEqual(series["points"][0]["v"], 250.0)
                 self.assertEqual(http.calls[0]["params"]["aggregation.perSeriesAligner"], "ALIGN_PERCENTILE_95")
 
+    def test_a_sample_count_is_not_converted(self) -> None:
+        points = [{"interval": {"endTime": "2026-12-13T18:00:00Z"}, "value": {"int64Value": "12"}}]
+        series, _ = self._query_one("firebase/functions", "cloudfunctions.googleapis.com/function/execution_times",
+                                    "SampleCount", {"points": points, "unit": "ns"})
+        self.assertEqual((series["unit"], series["points"][0]["v"]), ("Count", 12.0))
+
     def test_a_metric_outside_the_catalogue_keeps_the_unit_google_declares(self) -> None:
         points = [{"interval": {"endTime": "2026-12-13T18:00:00Z"}, "value": {"doubleValue": 0.5}}]
         series, _ = self._query_one("firebase/firestore", "firestore.googleapis.com/api/request_latencies", "p95",
@@ -641,10 +647,16 @@ class FirebaseConnectorTests(unittest.TestCase):
         found = list_service_metrics(self.connection, "conn-fb-1:firebase/firestore", access_token="tok", http_client=http)
         self.assertEqual((found[0]["ref"]["stat"], found[0]["unit"]), ("p95", "Seconds"))
 
-    def test_firestore_logs_ask_for_resource_types_that_exist(self) -> None:
-        http = FakeHttpClient({("POST", "https://logging.googleapis.com/v2/entries:list"): [(200, "{}")]})
-        logs(self.connection, access_token="tok", http_client=http, service="firebase/firestore", now=self.now)
-        self.assertIn('resource.type=("firestore.googleapis.com/Database" OR "datastore_database")',
+    def test_firestore_audit_logs_are_found_and_named(self) -> None:
+        audit = {"timestamp": "2026-12-13T17:52:00Z", "severity": "ERROR", "resource": {"type": "audited_resource"},
+                 "logName": "projects/mi-app-escolar-123/logs/cloudaudit.googleapis.com%2Factivity",
+                 "protoPayload": {"serviceName": "firestore.googleapis.com", "methodName": "CreateIndex"}}
+        http = FakeHttpClient({("POST", "https://logging.googleapis.com/v2/entries:list"): [
+            (200, json.dumps({"entries": [audit]}))] * 2})
+        for service in ("firebase/firestore", None):
+            found = logs(self.connection, access_token="tok", http_client=http, service=service, now=self.now)
+            self.assertEqual([entry["service"] for entry in found], ["firebase/firestore"])
+        self.assertIn(' AND (protoPayload.serviceName="firestore.googleapis.com" OR resource.type=',
                       http.calls[0]["json_body"]["filter"])
 
     def test_logs_follows_empty_pages_with_next_page_token_and_redacts_secrets(self) -> None:
