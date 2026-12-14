@@ -7,7 +7,7 @@ Datos estables del stack propio (`infra/template.yaml` en `us-east-2`) extraído
 | **AWS Lambda (`arm64`, 512 MB)** | Always Free: 1M req + 400,000 GB-s/mes | `$0.20`/1M req extra | documentado | https://aws.amazon.com/lambda/pricing/ |
 | **API Gateway (HTTP API)** | 12 meses FT: 1M req/mes | `$1.00`/1M req tras FT | documentado | https://aws.amazon.com/api-gateway/pricing/ |
 | **DynamoDB Standard (`PROVISIONED`)** | Always Free: 25 GB + 25 RCU + 25 WCU (`AppTable`+`CacheTable` usan 10+10) | `$0.00` dentro de 25+25 | documentado | https://aws.amazon.com/dynamodb/pricing/provisioned/ |
-| **CloudWatch Logs** | Always Free: 5 GB ingesta + 5 GB archivo | `$0.50`/GB ingesta; `$0.03`/GB-mes | documentado | https://aws.amazon.com/cloudwatch/pricing/ |
+| **CloudWatch Logs** | Always Free: 5 GB totales de datos de Logs (compartidos entre ingesta, almacenamiento de archivo y datos escaneados por Logs Insights) | `$0.50`/GB ingesta; `$0.03`/GB-mes | documentado | https://aws.amazon.com/cloudwatch/pricing/ |
 | **Amazon SNS (correo)** | Always Free: 1M req + 1,000 correos/mes | `$2.00`/100k correos extra | documentado | https://aws.amazon.com/sns/pricing/ |
 | **EventBridge** | Always Free: 14M invocaciones/mes | `$1.00`/1M inv. extra | documentado | https://aws.amazon.com/eventbridge/pricing/ |
 | **Amplify Hosting** | Planes (p. ej. Basic `$0`) / FT: 1,000 min build, 15 GB salida, 5 GB storage | `$0.01`/min build (pay-as-you-go); `$0.15`/GB | documentado | https://aws.amazon.com/amplify/pricing/ |
