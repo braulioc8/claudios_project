@@ -9,9 +9,11 @@ import os
 from typing import Any, Mapping
 from urllib.parse import unquote
 
+from botocore.config import Config
 from backend.connectors import firebase, supabase
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import DynamoDBCostCache
+from backend.functions.copilot.assistant import Assistant, DailyQuota
 
 from .accounts import Accounts
 from .app import App
@@ -23,19 +25,37 @@ from .store import DynamoStore
 log = logging.getLogger(__name__)
 
 
+def _aws_client_config(service: str = "default") -> Config:
+    """Bound provider calls; Lambda.Invoke may take five seconds plus runtime overhead."""
+    read_timeout = 10 if service == "lambda" else 5
+    return Config(connect_timeout=2, read_timeout=read_timeout, retries={"total_max_attempts": 1})
+
+
+def _bedrock_client_config() -> Config:
+    return Config(connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 1})
+
+
+def _store_client_config() -> Config:
+    """Allow one retry for normal DynamoDB reads/writes after transient failures."""
+    return Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 2, "mode": "standard"})
+
+
+def _quota_client_config() -> Config:
+    """Keep quota increments single-attempt so retries cannot consume twice."""
+    return Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 1})
+
+
 @functools.cache
 def _app(base_url: str) -> App:
     import boto3
-    from botocore.config import Config
 
     table, workspace = os.environ["TABLE_NAME"], os.environ["WORKSPACE"]
-    dynamo = boto3.client("dynamodb")
-    config = Config(connect_timeout=3, read_timeout=10, retries={"total_max_attempts": 2})
+    dynamo = boto3.client("dynamodb", config=_store_client_config())
 
     def client(service: str, region: str | None = None, credentials: Mapping[str, Any] | None = None) -> Any:
         keys = {"aws_access_key_id": credentials["AccessKeyId"], "aws_secret_access_key": credentials["SecretAccessKey"],
                 "aws_session_token": credentials["SessionToken"]} if credentials else {}
-        return boto3.client(service, region_name=region, config=config, **keys)
+        return boto3.client(service, region_name=region, config=_aws_client_config(service), **keys)
 
     template = os.environ.get("CONNECT_TEMPLATE_URL")
     cache, connections = os.environ["CACHE_TABLE_NAME"], DynamoConnectionStore(dynamo, table)
@@ -48,18 +68,27 @@ def _app(base_url: str) -> App:
             providers[name] = OAuthAccounts(
                 name, workspace=workspace, base_url=base_url, http=Http(), secrets=boto3.client("secretsmanager"),
                 states=connector.DynamoDBOAuthStateStore(dynamo, cache), **settings)
+    # One attempt and a short wait: the person is waiting, and API Gateway gives up at 30 s.
+    questions = int(os.environ["COPILOT_DAILY_QUESTIONS"])
+    if questions:
+        bedrock = boto3.client("bedrock-runtime", config=_bedrock_client_config())
+        quota_dynamo = boto3.client("dynamodb", config=_quota_client_config())
+        copilot = Assistant(bedrock, os.environ["COPILOT_MODEL"], DailyQuota(quota_dynamo, cache, questions))
+    else:
+        copilot = None
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
-               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""))
+               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), copilot=copilot)
 
 
-def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
+def respond(app: App, event: dict[str, Any], context: Any | None = None) -> dict[str, Any]:
     method = event["requestContext"]["http"]["method"]
     body = event.get("body")
     try:
         if body and event.get("isBase64Encoded"):
             body = base64.b64decode(body).decode("utf-8", "replace")
         status, result = app.handle(method, unquote(event["rawPath"]), event.get("queryStringParameters") or {}, body,
-                                    (event.get("headers") or {}).get("x-claudios-key"))
+                                    (event.get("headers") or {}).get("x-claudios-key"),
+                                    getattr(context, "invoked_function_arn", None))
     except Exception:
         log.exception("unhandled error in %s", method)
         status, result = 500, {"code": "internal_error", "message": "Algo falló de nuestro lado. Intenta de nuevo."}
@@ -71,6 +100,6 @@ def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:
     return response
 
 
-def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     # The address comes with each request: in the template, the function and its API would depend on each other.
-    return respond(_app(f"https://{event['requestContext']['domainName']}"), event)
+    return respond(_app(f"https://{event['requestContext']['domainName']}"), event, context)
