@@ -463,11 +463,12 @@ class FirebaseConnectorTests(unittest.TestCase):
                     json.dumps({
                         "metricDescriptors": [
                             {"type": "firestore.googleapis.com/document/read_count"},
-                            {"type": "firebasehosting.googleapis.com/network/request_count"},
-                            {"type": "compute.googleapis.com/instance/cpu/utilization"},
                         ]
                     }),
                 ),
+                (200, json.dumps({"metricDescriptors": [{"type": "firebasehosting.googleapis.com/storage/total_bytes"}]})),
+                (200, "{}"),   # Auth: no recent data
+                (200, "{}"),   # Functions: no recent data
                 (
                     200,
                     json.dumps({
@@ -493,6 +494,11 @@ class FirebaseConnectorTests(unittest.TestCase):
         self.assertEqual([], list(_schema_validator("Service", is_list=True).iter_errors(services)))
         self.assertEqual([s["key"] for s in services], ["firebase/firestore", "firebase/hosting"])
         self.assertEqual(services[0]["health"], "ok")
+        self.assertEqual(
+            [(c["params"]["activeOnly"], c["params"]["filter"]) for c in http.calls[1:]],
+            [("true", f'metric.type = starts_with("{prefix}.googleapis.com/")')
+             for prefix in ("firestore", "firebasehosting", "identitytoolkit", "cloudfunctions")],
+        )
 
         descriptors = list_service_metrics(
             self.connection,
@@ -594,6 +600,53 @@ class FirebaseConnectorTests(unittest.TestCase):
             )
         self.assertEqual(malformed.exception.code, "malformed_payload")
 
+    def _query_one(self, service: str, metric: str, stat: str, series: dict) -> tuple[dict, FakeHttpClient]:
+        http = FakeHttpClient({
+            ("GET", "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/timeSeries"): [
+                (200, json.dumps({"timeSeries": [series]})),
+            ]
+        })
+        ref = {"connectionId": "conn-fb-1", "service": service, "metric": metric, "stat": stat}
+        result = query([ref], self.now - timedelta(minutes=15), self.now, connections={"conn-fb-1": self.connection},
+                       token_provider=lambda _conn: "tok", http_client=http, now=self.now)
+        return result[0], http
+
+    def test_function_duration_is_converted_from_nanoseconds(self) -> None:
+        points = [{"interval": {"endTime": "2026-12-13T18:00:00Z"}, "value": {"doubleValue": 250_000_000}}]
+        for extra in ({}, {"unit": "ns"}):   # with and without the unit in Google's answer
+            with self.subTest(extra=extra):
+                series, http = self._query_one("firebase/functions", "cloudfunctions.googleapis.com/function/execution_times",
+                                               "p95", {"points": points, **extra})
+                self.assertEqual(series["unit"], "Milliseconds")
+                self.assertAlmostEqual(series["points"][0]["v"], 250.0)
+                self.assertEqual(http.calls[0]["params"]["aggregation.perSeriesAligner"], "ALIGN_PERCENTILE_95")
+
+    def test_a_metric_outside_the_catalogue_keeps_the_unit_google_declares(self) -> None:
+        points = [{"interval": {"endTime": "2026-12-13T18:00:00Z"}, "value": {"doubleValue": 0.5}}]
+        series, _ = self._query_one("firebase/firestore", "firestore.googleapis.com/api/request_latencies", "p95",
+                                    {"points": points, "unit": "s"})
+        self.assertEqual((series["unit"], series["points"][0]["v"]), ("Seconds", 0.5))
+
+    def test_p90_is_rejected_because_google_does_not_offer_it(self) -> None:
+        with self.assertRaises(ValueError):
+            self._query_one("firebase/firestore", "firestore.googleapis.com/api/request_latencies", "p90", {})
+
+    def test_distributions_are_offered_as_p95(self) -> None:
+        http = FakeHttpClient({
+            ("GET", "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/metricDescriptors"): [
+                (200, json.dumps({"metricDescriptors": [{"type": "firestore.googleapis.com/api/request_latencies",
+                                                         "metricKind": "DELTA", "valueType": "DISTRIBUTION", "unit": "s"}]})),
+            ]
+        })
+        found = list_service_metrics(self.connection, "conn-fb-1:firebase/firestore", access_token="tok", http_client=http)
+        self.assertEqual((found[0]["ref"]["stat"], found[0]["unit"]), ("p95", "Seconds"))
+
+    def test_firestore_logs_ask_for_resource_types_that_exist(self) -> None:
+        http = FakeHttpClient({("POST", "https://logging.googleapis.com/v2/entries:list"): [(200, "{}")]})
+        logs(self.connection, access_token="tok", http_client=http, service="firebase/firestore", now=self.now)
+        self.assertIn('resource.type=("firestore.googleapis.com/Database" OR "datastore_database")',
+                      http.calls[0]["json_body"]["filter"])
+
     def test_logs_follows_empty_pages_with_next_page_token_and_redacts_secrets(self) -> None:
         logs_url = "https://logging.googleapis.com/v2/entries:list"
         http = FakeHttpClient({
@@ -613,7 +666,7 @@ class FirebaseConnectorTests(unittest.TestCase):
                             {
                                 "timestamp": "2026-12-13T17:50:00Z",
                                 "severity": "WARNING",
-                                "resource": {"type": "cloud_firestore_database"},
+                                "resource": {"type": "firestore.googleapis.com/Database"},
                                 "jsonPayload": {
                                     "message": "Slow query retry using token=ya29.ExampleFakeOAuthToken1234567890abcdef"
                                 },
