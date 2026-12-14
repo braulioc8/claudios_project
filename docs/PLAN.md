@@ -9,8 +9,10 @@ Qué construimos, cómo y quién responde por cada parte. Las reglas de trabajo 
 viven en otra parte. Para saber cómo está tu proyecto saltas entre diez pantallas; si además usas Supabase o
 Firebase, entre tres proveedores. Te enteras de un error o de una factura alta cuando ya pasó.
 
-**La herramienta.** Conectas tus cuentas una vez y ves en un solo tablero **todo lo que usas**: cada servicio con su
-salud, sus métricas, sus registros y su costo. Fijas lo que te importa y defines alertas que te llegan por correo.
+**La herramienta.** Claudios reúne en un solo tablero la salud, las métricas y los registros que ofrece cada
+proveedor conectado. El costo real por servicio está disponible para AWS; Supabase y Firebase no entregan costos por
+servicio en estas integraciones. Las alertas por correo forman parte del alcance, pero su evaluación y envío siguen
+pendientes de integrar y probar (#31).
 
 **Por qué se puede ver "todo AWS".** Casi todos los servicios de AWS publican sus métricas en CloudWatch, cada uno en
 su espacio `AWS/<Servicio>`. Un solo conector **descubre qué servicios usa la cuenta** (`ListMetrics`) y trae
@@ -21,20 +23,20 @@ para los servicios más usados (Lambda, API Gateway, DynamoDB, S3, EC2, RDS, SQS
 con nombre claro y un umbral de alerta sugerido. El resto aparece con una vista genérica. Cualquier métrica se puede
 fijar en el tablero.
 
-**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** Porque el nuestro (1) se arma solo con lo que
-usas, (2) junta salud y costo de cada servicio, (3) junta varias cuentas y proveedores, y (4) explica en español
-claro qué pasa y qué revisar.
+**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** Claudios reúne salud, métricas y registros de
+AWS, Supabase y Firebase en una sola vista; el costo real por servicio corresponde a AWS. Cada dato indica si es real,
+estimado o de demostración, sin afirmar que estas funciones sean exclusivas de Claudios.
 
 ## 2. Arquitectura
 
 ```
 Navegador (React)  --> API Gateway --> Lambda "api" --> conectores --> AWS (rol de solo lectura en la cuenta del usuario)
   en Amplify Hosting                       |                      \-> Supabase (OAuth)   \-> Google/Firebase (OAuth)
-  (escritura con clave x-claudios-key)     |-> DynamoDB (conexiones, reglas, alertas, tableros, caché con TTL)
+  (escritura con clave x-claudios-key)     |-> DynamoDB (conexiones, reglas, tableros, caché; eventos #31 pendientes)
                                            |-> Secrets Manager (tokens OAuth cifrados)
-                                           \-> Bedrock (asistente que consulta nuestra propia API)
-EventBridge Scheduler (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo) + DynamoDB
-Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nuestra propia cuenta)
+                                           \-> Bedrock (asistente previsto; #15, pendiente de despliegue y prueba)
+Flujo de alertas #31 (pendiente de integrar y desplegar): EventBridge Scheduler --> Lambda "alerts" --> evaluación --> SNS (correo) + DynamoDB
+Botón "simular incidente" --> Lambda "chaos" (previsto en #32; pendiente de integración y prueba real)
 ```
 
 - **Consultamos en vivo con caché corta;** no copiamos series de tiempo a nuestra base. Menos piezas, menos fallos.
@@ -57,11 +59,11 @@ Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nues
 - **Costos de AWS:** Cost Explorer agrupado por servicio. Cada consulta cuesta USD 0.01, así que se guarda en caché
   (DynamoDB con TTL). `GetMetricData` cuesta USD 0.01 por cada 1 000 métricas pedidas.
 - **Regiones:** las métricas son por región; cada conexión guarda sus regiones y el descubrimiento las recorre.
-- **Alertas:** reglas propias sobre cualquier métrica o sobre el gasto del mes, evaluadas cada minuto; correo por SNS
-  (cada destinatario confirma su suscripción). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
-- **Asistente de IA:** chat con Bedrock (Converse con herramientas) que consulta nuestra propia API: "¿por qué subió
-  mi factura?", "¿qué falló a las 3 pm?". Si el jurado valora el "toolkit de integración" del reto (probablemente
-  el Agent Toolkit for AWS / AWS MCP Server), se integra aquí; hay que confirmarlo en el Discord del evento.
+- **Alertas:** el evaluador periódico, su horario y el envío de correo por SNS siguen pendientes de integrar y
+  probar (#31). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
+- **Asistente de IA:** está previsto un chat con Bedrock (Converse con herramientas) que consulte nuestra propia API;
+  el PR #62 aún debe desplegarse y probarse (#15). Si el jurado valora el "toolkit de integración" del reto, se
+  evaluará esa integración por separado.
 - **Autenticación y escritura:** la lectura del tablero de demo es pública; conectar cuentas, cambiar reglas o simular
   incidentes exige la clave compartida del equipo en el encabezado `x-claudios-key` (se sustituyó Cognito para
   `v0.1.0`; los correos en `notify` también se ocultan al público sin la clave).
@@ -154,8 +156,9 @@ revisión contra `docs/knowledge/competencia.md`.
 2. Conecto mi cuenta de AWS en un clic; aparecen solos los servicios que uso, con salud y costo.
 3. Abro un servicio: métricas con nombres claros; fijo una en mi tablero.
 4. Supabase y Firebase en el mismo tablero.
-5. Aprieto "simular incidente": los errores suben en vivo, salta la alerta y llega el correo.
-6. Le pregunto al asistente qué pasó.
+5. Si #31 y #32 están desplegados y probados, aprieto "simular incidente": los errores suben, salta la alerta y
+   llega el correo. Si no, omito este paso y no presento alertas demo como avisos reales.
+6. Si el asistente está desplegado y probado (#15), le pregunto qué pasó y qué revisar; si no, omito este paso.
 7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
 
 La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
