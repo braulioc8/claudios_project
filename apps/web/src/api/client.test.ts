@@ -66,7 +66,7 @@ describe('api client', () => {
     const body = { code: 'not_implemented', message: 'Esta función todavía no está disponible.' }
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 501 }))
     const api = createApi('https://api.example.test', fetchMock, () => TEAM_KEY)
-    await expect(api.simulate('cost-spike')).rejects.toMatchObject({ name: 'ApiError', status: 501, code: 'not_implemented', message: body.message })
+    await expect(api.simulate('lambda-errors')).rejects.toMatchObject({ name: 'ApiError', status: 501, code: 'not_implemented', message: body.message })
   })
   it('keeps a generic message when the error body is not JSON', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('boom', { status: 502 }))
