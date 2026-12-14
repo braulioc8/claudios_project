@@ -20,9 +20,9 @@ pequeños pierden tiempo cada día en eso.
 
 1. **Conectas una cuenta en un clic.** En AWS, un enlace de CloudFormation crea en tu cuenta un rol de solo lectura:
    nunca pedimos llaves. Supabase y Firebase se conectan con OAuth de lectura.
-2. **Descubrimiento sin armar paneles a mano.** Detecta los servicios que usas y muestra, en una sola pantalla, su
-   salud, métricas principales con nombres claros en español y el gasto del mes por servicio (métricas de Supabase
-   sujetas a disponibilidad del plan).
+2. **Descubrimiento sin armar paneles a mano.** Detecta los servicios que usas y muestra, en una sola pantalla, la
+   salud y métricas principales en español de los tres proveedores y, en AWS, también el gasto del mes por servicio
+   (métricas de Supabase sujetas a disponibilidad del plan).
 3. **Ves todo y fijas lo tuyo.** Puedes consultar métricas de cualquier servicio y fijar en el tablero las que te importan.
 4. **Alertas en lenguaje claro.** Defines reglas sobre métricas o sobre el gasto del mes y recibes un correo que dice
    qué pasó y qué revisar.

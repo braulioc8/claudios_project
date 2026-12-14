@@ -25,9 +25,9 @@ fijar en el tablero.
 con paneles automáticos gratuitos y CloudWatch Omni integra cuentas y otras nubes; Datadog y Grafana también cubren
 Supabase e incluyen asistentes con IA (ver [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md),
 #9). Lo que nuestro tablero aporta, sin afirmar exclusividad ni exigir armar cada panel a mano, es **una sola
-pantalla de solo lectura pensada para estudiantes y equipos pequeños**: reúne AWS, Supabase y Firebase en un mismo
-lugar, junta salud y costo por servicio con nombres simples en español, indica qué revisar ante fallos y marca en
-cada dato si es `real`, `estimated` o `demo`.
+pantalla de solo lectura pensada para estudiantes y equipos pequeños**: reúne la salud de los tres proveedores (AWS,
+Supabase y Firebase) en un mismo lugar y, en AWS, también el costo por servicio con nombres simples en español,
+indica qué revisar ante fallos y marca en cada dato si es `real`, `estimated` o `demo`.
 
 ## 2. Arquitectura
 
@@ -165,10 +165,11 @@ revisión contra `docs/knowledge/competencia.md`.
 La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
 
 > **Criterios del guion (#9, [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md)):**
-> al responder «¿por qué no un dashboard de CloudWatch?», enfocarse en que juntamos en una sola pantalla simple lo que
-> sale de AWS (Supabase y Firebase) junto con el costo de cada servicio, en solo lectura y con nombres claros. **Evitar**
-> afirmar que somos los únicos que descubrimos servicios automáticamente, que ninguna otra herramienta junta proveedores
-> o tiene IA, o competir por precio frente a los planes gratuitos existentes para estudiantes.
+> al responder «¿por qué no un dashboard de CloudWatch?», enfocarse en que juntamos en una sola pantalla simple la
+> salud de los tres proveedores (AWS, Supabase y Firebase) y, en AWS, también el costo de cada servicio, en solo lectura
+> y con nombres claros. **Evitar** afirmar que somos los únicos que descubrimos servicios automáticamente, que ninguna
+> otra herramienta junta proveedores o tiene IA, o competir por precio frente a los planes gratuitos existentes para
+> estudiantes.
 
 ## 7. Lo que ya existía
 
