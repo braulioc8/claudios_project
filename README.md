@@ -32,22 +32,20 @@ Cada dato muestra de dónde viene (real, estimado o de demostración) y cuándo 
 
 ## Cómo usamos AWS
 
-| Servicio | Para qué | Estado en `v0.1.0` |
-|---|---|---|
-| AWS Amplify Hosting | Publica el tablero (`#50`) | Desplegado (`apps/web`) |
-| Amazon API Gateway + AWS Lambda | La API HTTP (`ANY /{proxy+}`) y conectores | Desplegado (`infra/template.yaml`) |
-| Amazon CloudWatch | Fuente de métricas, alarmas y registros de cuentas AWS | Desplegado (`#22`, `#43`, `#49`) |
-| AWS Cost Explorer | Costo por servicio | Desplegado (`#23`, `#49`) |
-| AWS IAM + AWS STS + AWS CloudFormation | Conexión de cuentas con rol de solo lectura (`connect-role.yaml`) | Desplegado (`#20`, `#49`) |
-| Amazon S3 | Aloja la plantilla `connect-role.yaml` y el paquete de despliegue | Desplegado (`infra/template.yaml`) |
-| Amazon DynamoDB | Conexiones, reglas, alertas, tableros y caché TTL (`AppTable` + `CacheTable`) | Desplegado (`infra/template.yaml`) |
-| Amazon SNS | Envía los correos de alerta (`AlertTopic`) | Desplegado (`infra/template.yaml`) |
-| Amazon EventBridge Scheduler | Evalúa las alertas cada minuto (`#31`) | En integración (`#31`) |
-| AWS Secrets Manager | Guarda cifrados los tokens OAuth de Supabase y Google (`#14`) | En integración (`#14`) |
-| Amazon Bedrock | El asistente de IA (`#15`) | En integración (`#15`) |
-| AWS SAM | Toda la infraestructura como código | Desplegado (`infra/template.yaml`) |
-
-> Se retiró **Amazon Cognito** del alcance `v0.1.0`: las lecturas de la demo son públicas y las rutas que modifican estado se protegen con la clave compartida en `x-claudios-key`. Al cierre del hito (`#16`), cualquier servicio que siga sin desplegarse en la demo en vivo se retirará de esta tabla y del guion del video.
+| Servicio | Para qué |
+|---|---|
+| AWS Amplify Hosting | Publica el tablero |
+| Amazon API Gateway + AWS Lambda | La API y la lógica de conectores, alertas, simulador y asistente |
+| Amazon CloudWatch | Fuente de las métricas, alarmas y registros de las cuentas conectadas |
+| AWS Cost Explorer | Costo por servicio |
+| AWS IAM + AWS STS + AWS CloudFormation | Conexión de cuentas con un rol de solo lectura, sin llaves |
+| Amazon S3 | Aloja la plantilla `connect-role.yaml` en el bucket de despliegue (`infra/README.md`) |
+| Amazon DynamoDB | Conexiones, reglas, alertas, tableros y caché TTL |
+| Amazon EventBridge | Evalúa las alertas cada minuto |
+| Amazon SNS | Envía los correos de alerta |
+| AWS Secrets Manager | Guarda cifrados los tokens de Supabase y Google |
+| Amazon Bedrock | El asistente de IA |
+| AWS SAM | Toda la infraestructura como código |
 
 La arquitectura completa está en [`docs/PLAN.md`](docs/PLAN.md#2-arquitectura).
 
