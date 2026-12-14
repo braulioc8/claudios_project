@@ -10,6 +10,7 @@ from moto import mock_aws
 
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import InMemoryCostCache
+from backend.functions.api.accounts import Accounts
 from backend.functions.api.app import App
 from backend.functions.api.aws import AwsAccounts
 from backend.functions.api.connections import PENDING_SECONDS, DynamoConnectionStore
@@ -81,9 +82,9 @@ class AccountsTest(unittest.TestCase):
         self.app = self.make_app(CONFIG)
 
     def make_app(self, config):
-        return App(MemoryStore(), KEY, AwsAccounts(
+        return App(MemoryStore(), KEY, Accounts("demo", self.connections, {"aws": AwsAccounts(
             workspace="demo", store=self.connections, client=self.aws, cost_cache=InMemoryCostCache(), connect=config,
-            clock=lambda: self.aws.now))
+            clock=lambda: self.aws.now)}))
 
     def call(self, method, path, body=None, key=KEY, query=None):
         return self.app.handle(method, path, query or {}, json.dumps(body) if body is not None else None, key)
@@ -135,9 +136,9 @@ class AccountsTest(unittest.TestCase):
                 self.assertEqual(status, 400)
                 check("Error", error)
         self.aws.external_id = "another"   # what AWS answers when the role trusts someone else
-        self.assertEqual(self.call("POST", "/connections/aws", good)[1]["code"], "aws_access_denied")
+        self.assertEqual(self.call("POST", "/connections/aws", good)[1]["code"], "access_denied")
         self.aws.exact = False
-        self.assertEqual(self.call("POST", "/connections/aws", good)[1]["code"], "aws_external_id_not_enforced")
+        self.assertEqual(self.call("POST", "/connections/aws", good)[1]["code"], "external_id_not_enforced")
         self.aws.exact, self.aws.external_id, self.late = True, good["externalId"], PENDING_SECONDS + 1
         self.assertEqual(self.call("POST", "/connections/aws", good)[0], 400)
 
@@ -228,7 +229,7 @@ class AccountsTest(unittest.TestCase):
 
     def test_connecting_needs_the_key_and_the_template(self):
         self.assertEqual(self.call("POST", "/connections/aws/start", key=None)[0], 401)
-        self.assertEqual(self.call("POST", "/connections/supabase/start")[0], 501)
+        self.assertEqual(self.call("POST", "/connections/supabase/start")[0], 503)
         self.app = self.make_app(None)
         self.assertEqual(self.call("POST", "/connections/aws/start")[0], 503)
 

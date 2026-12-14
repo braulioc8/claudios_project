@@ -1,6 +1,6 @@
-"""Keep AWS connections in DynamoDB: the `ConnectionStore` that backend/connectors/aws/auth.py asks for.
+"""Keep connections in DynamoDB, as the `ConnectionStore` of backend/connectors/aws/auth.py asks.
 
-One item per connection, sk = connection#<id>, and the id comes from the external id. Going from pending to
+One item per connection, sk = connection#<id>. For AWS, the id comes from the external id. Going from pending to
 connected is therefore one conditional write. The role ARN and the external id live in their own attributes,
 never in `payload`, which is the only part the API returns.
 """
@@ -71,6 +71,21 @@ class DynamoConnectionStore:
         if "payload" not in item:
             raise ValueError("unknown connection")
         return item["roleArn"]["S"], item["externalId"]["S"]
+
+    def save(self, workspace: str, connection: Mapping[str, Any]) -> None:
+        """A Supabase or Firebase connection; its tokens are in Secrets Manager."""
+        self._client.put_item(TableName=self._table, Item={**self._key(workspace, connection["id"]),
+                                                          "payload": {"S": json.dumps(dict(connection))}})
+
+    def update(self, workspace: str, connection: Mapping[str, Any]) -> None:
+        """Change what is shown of a connection, unless it was deleted meanwhile."""
+        try:
+            self._client.update_item(
+                TableName=self._table, Key=self._key(workspace, connection["id"]),
+                UpdateExpression="SET payload = :payload", ConditionExpression="attribute_exists(payload)",
+                ExpressionAttributeValues={":payload": {"S": json.dumps(dict(connection))}})
+        except self._client.exceptions.ConditionalCheckFailedException:
+            pass
 
     def list(self, workspace: str) -> list[dict[str, Any]]:
         """Connected accounts only: a pending one has nothing to show yet."""
