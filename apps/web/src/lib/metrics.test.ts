@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fixtures } from '../api/fixtures'
 import type { MetricDescriptor, MetricRef, Series } from '../api/types'
-import { belongsTo, pickMetrics, refKey, seriesFor } from './metrics'
+import { belongsTo, metricTitles, pickMetrics, refKey, seriesFor } from './metrics'
 
 const ref = (over: Partial<MetricRef> = {}): MetricRef => ({
   connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric: 'Duration', stat: 'p95',
@@ -52,6 +52,19 @@ describe('pickMetrics', () => {
     expect(pickMetrics(generic).map((m) => m.ref.metric)).toEqual(['A', 'B', 'C', 'D', 'E', 'F'])
     expect(pickMetrics(generic, Infinity)).toHaveLength(7)
   })
+  it('takes the metrics in turns when one of them repeats once per resource, so the others are not hidden', () => {
+    const fns = ['a', 'b', 'c', 'd', 'e', 'f']
+    const lambda = [
+      ...fns.map((f) => ({ ...metric(true, { metric: 'Errors', dimensions: { FunctionName: f } }), label: 'Errores' })),
+      ...fns.map((f) => ({ ...metric(true, { metric: 'Duration', dimensions: { FunctionName: f } }), label: 'Duración' })),
+      ...fns.map((f) => ({ ...metric(true, { metric: 'Throttles', dimensions: { FunctionName: f } }), label: 'Limitadas' })),
+    ]
+    const picked = pickMetrics(lambda)
+    expect(picked.map((m) => `${m.label}:${m.ref.dimensions?.FunctionName}`)).toEqual([
+      'Errores:a', 'Duración:a', 'Limitadas:a', 'Errores:b', 'Duración:b', 'Limitadas:b',
+    ])
+    expect(pickMetrics(lambda, Infinity)).toEqual(lambda)
+  })
   it('returns nothing for a service that exposes nothing', () => {
     expect(pickMetrics([])).toEqual([])
   })
@@ -68,5 +81,30 @@ describe('belongsTo', () => {
     expect(belongsTo(lambda, metric(true, { region: 'us-west-2' }))).toBe(false)
     expect(belongsTo({ ...lambda, region: undefined }, metric(true))).toBe(true)
     expect(belongsTo(lambda, metric(true, { region: undefined }))).toBe(true)
+  })
+})
+
+describe('metricTitles', () => {
+  it('keeps a label as it is when it is the only one with that name', () => {
+    expect(metricTitles([metric(true, { metric: 'Errors' }), metric(true, { metric: 'Duration' })])).toEqual(['Errors', 'Duration'])
+  })
+  it('adds the resource when the same label appears for two resources', () => {
+    const list = [
+      { ...metric(true, { metric: 'Errors', dimensions: { FunctionName: 'claudios-api' } }), label: 'Errores' },
+      { ...metric(true, { metric: 'Errors', dimensions: { FunctionName: 'claudios-alerts' } }), label: 'Errores' },
+      { ...metric(true, { metric: 'Duration', dimensions: { FunctionName: 'claudios-api' } }), label: 'Duración' },
+    ]
+    expect(metricTitles(list)).toEqual(['Errores · claudios-api', 'Errores · claudios-alerts', 'Duración'])
+  })
+  it('adds the statistic when the resource is not enough to tell them apart', () => {
+    const list = [
+      { ...metric(true, { metric: 'Duration', stat: 'p95' }), label: 'Duración' },
+      { ...metric(true, { metric: 'Duration', stat: 'Average' }), label: 'Duración' },
+    ]
+    expect(metricTitles(list)).toEqual(['Duración · a (p95)', 'Duración · a (Average)'])
+  })
+  it('does not invent a suffix for a repeated label without dimensions', () => {
+    const list = [metric(true, { metric: 'X', dimensions: undefined, stat: 'Sum' }), metric(true, { metric: 'X', dimensions: undefined, stat: 'Average' })]
+    expect(metricTitles(list)).toEqual(['X (Sum)', 'X (Average)'])
   })
 })
