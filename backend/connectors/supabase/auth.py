@@ -391,6 +391,8 @@ def _pick_project(projects: list[dict[str, Any]], project_ref: str | None) -> tu
             if ref == project_ref:
                 return str(ref), str(proj.get("name") or ref)
         raise SupabaseAuthError("no_projects", "Requested Supabase project was not granted")
+    if len(projects) > 1:   # what is connected becomes visible: never guess which one
+        raise SupabaseAuthError("several_projects", "Several Supabase projects are accessible and none was chosen")
     first = projects[0]
     ref = first.get("id") or first.get("ref")
     if not isinstance(ref, str) or not ref:
