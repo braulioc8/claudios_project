@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 import type { AlertEvent, Scenario } from '../api/types'
-import { type IncidentWatch, SCENARIOS, awaitAlert, rulesFor } from '../lib/incident'
+import { DEMO_ONLY_TEXT, type IncidentWatch, SCENARIOS, awaitAlert, canSimulate, rulesFor } from '../lib/incident'
 import { clock } from '../lib/format'
 import { teamKey } from '../lib/teamKey'
 import { ProvenanceBadge, Chip } from '../ui/Badges'
@@ -62,6 +62,7 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
   }
 
   async function start() {
+    if (!canSimulate(scenario, api.mode)) return   // the option is disabled live; this keeps the click from ever reaching the API
     const ctl = begin()   // created before the first request, so leaving the page cancels even while "starting"
     setPhase({ name: 'starting' })
     try {
@@ -85,6 +86,7 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
 
   const busy = phase.name === 'starting' || phase.name === 'waiting'
   const hint = SCENARIOS.find((s) => s.id === scenario)?.hint
+  const unavailable = SCENARIOS.filter((s) => !canSimulate(s.id, api.mode))
 
   return (
     <section className="card" aria-labelledby="h-simular">
@@ -100,14 +102,20 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
       <div className="sim-controls">
         <label>Qué incidente
           <select value={scenario} onChange={(e) => setScenario(e.target.value as Scenario)} disabled={busy}>
-            {SCENARIOS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            {SCENARIOS.map((s) => {
+              const off = !canSimulate(s.id, api.mode)
+              return <option key={s.id} value={s.id} disabled={off}>{off ? `${s.label} (solo en demostración)` : s.label}</option>
+            })}
           </select>
         </label>
-        <button className="btn btn-primary" type="button" onClick={start} disabled={busy || needsKey}>
+        <button className="btn btn-primary" type="button" onClick={start} disabled={busy || needsKey || !canSimulate(scenario, api.mode)}>
           <Icon name="alert-triangle" size={16} /> Simular incidente
         </button>
       </div>
       {hint && <p className="muted small">{hint}</p>}
+      {unavailable.length > 0 && (
+        <p className="muted small">«{unavailable.map((s) => s.label).join('», «')}»: {DEMO_ONLY_TEXT}</p>
+      )}
       {needsKey && (
         <p className="muted small"><Icon name="lock" size={14} /> Simular un incidente necesita la clave del equipo. Escríbela en <Link to="/conectar">Conectar cuentas</Link>, en «Clave del equipo».</p>
       )}
