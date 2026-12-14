@@ -24,8 +24,11 @@ export function rulesFor(scenario: Scenario, rules: AlertRule[]): AlertRule[] {
     const target = rule.target
     if (target.kind === 'cost') return scenario === 'cost-spike'
     const wanted = scenario === 'lambda-errors' ? 'Errors' : scenario === 'lambda-latency' ? 'Duration' : undefined
+    // CloudWatch lists each Lambda metric twice: per function and for the whole account. The account-wide one also
+    // watches the test function (its total includes it), so only a rule on ANOTHER function is left out.
+    const fn = target.ref.dimensions?.FunctionName
     return wanted !== undefined && target.ref.service === 'AWS/Lambda' && target.ref.metric === wanted
-      && target.ref.dimensions?.FunctionName === CHAOS_FUNCTION
+      && (fn === undefined || fn === CHAOS_FUNCTION)
   })
 }
 

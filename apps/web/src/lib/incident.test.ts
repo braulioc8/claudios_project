@@ -65,6 +65,10 @@ describe('rulesFor', () => {
   it('picks a cost rule for cost-spike', () => {
     expect(rulesFor('cost-spike', rules).map((r) => r.id)).toEqual(['rule-cost'])
   })
+  it('also takes a rule on the account-wide metric (no function dimension): its total includes the test function', () => {
+    const wide = lambdaRule('Errors', { id: 'rule-wide', target: { kind: 'metric', ref: { connectionId: 'c', service: 'AWS/Lambda', metric: 'Errors', stat: 'Sum' } } })
+    expect(rulesFor('lambda-errors', [wide, lambdaRule('Errors', {}, 'mi-funcion')]).map((r) => r.id)).toEqual(['rule-wide'])
+  })
   it('ignores a disabled rule, a rule on another function and a rule on another service', () => {
     const other = lambdaRule('Errors', {}, 'mi-funcion')
     const dynamo: AlertRule = { ...lambdaRule('Errors'), id: 'rule-dynamo', target: { kind: 'metric', ref: { connectionId: 'c', service: 'AWS/DynamoDB', metric: 'Errors', dimensions: { FunctionName: 'claudios-chaos' }, stat: 'Sum' } } }
