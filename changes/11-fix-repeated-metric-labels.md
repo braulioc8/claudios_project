@@ -1,0 +1,1 @@
+En el detalle de un servicio con varios recursos (por ejemplo, varias funciones Lambda), cada gráfica dice de qué recurso es y ya no se repite la misma métrica en todas las tarjetas: se ven errores, duración y las demás. La lista de métricas al crear una regla también dice de qué recurso es cada una.
