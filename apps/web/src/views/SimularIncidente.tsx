@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api/client'
+import { ApiError, api } from '../api/client'
 import type { AlertEvent, Scenario } from '../api/types'
 import { SCENARIOS, awaitAlert } from '../lib/incident'
 import { clock } from '../lib/format'
@@ -14,7 +14,9 @@ type Phase =
   | { name: 'late'; startedAt: string }
   | { name: 'error'; message: string }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message : 'No pudimos iniciar el incidente.')
+/** The API's own message when it sent one; a plain one when the request never got an answer (network, CORS). */
+const errorText = (err: unknown) =>
+  err instanceof ApiError ? err.message : 'No pudimos hablar con la API. Revisa tu conexión e inténtalo de nuevo.'
 
 /**
  * Step 5 of the demo: start a small incident and watch the alert land in the history.
@@ -25,13 +27,18 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
   const [scenario, setScenario] = useState<Scenario>('lambda-errors')
   const [phase, setPhase] = useState<Phase>({ name: 'idle' })
   const known = useRef<Set<string>>(new Set())   // alert ids that existed before the incident started
-  const waiting = useRef<AbortController | null>(null)
-  useEffect(() => () => waiting.current?.abort(), [])
+  const run = useRef<AbortController | null>(null)
+  useEffect(() => () => run.current?.abort(), [])
 
-  async function watch(startedAt: string) {
-    waiting.current?.abort()
+  /** Begins a run and cancels the previous one, so only the latest run can touch the screen. */
+  function begin() {
+    run.current?.abort()
     const ctl = new AbortController()
-    waiting.current = ctl
+    run.current = ctl
+    return ctl
+  }
+
+  async function watch(startedAt: string, ctl: AbortController) {
     setPhase({ name: 'waiting', startedAt })
     try {
       const event = await awaitAlert(api, known.current, { signal: ctl.signal })
@@ -48,13 +55,17 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
   }
 
   async function start() {
+    const ctl = begin()   // created before the first request, so leaving the page cancels even while "starting"
     setPhase({ name: 'starting' })
     try {
-      known.current = new Set((await api.alerts()).map((e) => e.id))
+      const before = new Set((await api.alerts()).map((e) => e.id))
+      if (ctl.signal.aborted) return
+      known.current = before
       const started = await api.simulate(scenario)
-      await watch(started.startedAt)
+      if (ctl.signal.aborted) return
+      await watch(started.startedAt, ctl)
     } catch (err) {
-      setPhase({ name: 'error', message: errorText(err) })
+      if (!ctl.signal.aborted) setPhase({ name: 'error', message: errorText(err) })
     }
   }
 
@@ -102,7 +113,7 @@ export function SimularIncidente({ onFired }: { onFired: () => void }) {
         {phase.name === 'late' && (
           <div className="stack">
             <p>Todavía no llega la alerta. Las reglas miran ventanas de varios minutos, así que puede tardar.</p>
-            <button className="btn btn-secondary" type="button" onClick={() => watch(phase.startedAt)}>
+            <button className="btn btn-secondary" type="button" onClick={() => watch(phase.startedAt, begin())}>
               <Icon name="refresh" size={16} /> Seguir esperando
             </button>
           </div>
