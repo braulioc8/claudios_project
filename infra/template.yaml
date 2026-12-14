@@ -16,6 +16,34 @@ Parameters:
     Type: String
     Default: ''
     Description: HTTPS address in S3 of connect-role.yaml. Without it, AWS accounts cannot be connected.
+  DashboardUrl:
+    Type: String
+    Default: ''
+    Description: Public address of the dashboard, where Supabase and Google send people back after connecting.
+  SupabaseClientId:
+    Type: String
+    Default: ''
+    Description: OAuth App of Supabase. Without it, Supabase cannot be connected.
+  SupabaseClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+  SupabaseProject:
+    Type: String
+    Default: ''
+    Description: Ref of the project to show. Needed when the account that authorizes has several.
+  FirebaseClientId:
+    Type: String
+    Default: ''
+    Description: OAuth client of Google. Without it, Firebase cannot be connected.
+  FirebaseClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+  FirebaseProject:
+    Type: String
+    Default: ''
+    Description: Id of the project to show. Needed when the account that authorizes has several.
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
@@ -56,6 +84,13 @@ Resources:
           CACHE_TABLE_NAME: !Ref CacheTable
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
+          DASHBOARD_URL: !Ref DashboardUrl
+          SUPABASE_CLIENT_ID: !Ref SupabaseClientId
+          SUPABASE_CLIENT_SECRET: !Ref SupabaseClientSecret
+          SUPABASE_PROJECT: !Ref SupabaseProject
+          FIREBASE_CLIENT_ID: !Ref FirebaseClientId
+          FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
+          FIREBASE_PROJECT: !Ref FirebaseProject
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -63,8 +98,17 @@ Resources:
               Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
               Resource: !GetAtt AppTable.Arn
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
               Resource: !GetAtt CacheTable.Arn
+            - Effect: Allow   # OAuth tokens of Supabase and Firebase
+              Action:
+                - secretsmanager:GetSecretValue
+                - secretsmanager:PutSecretValue
+                - secretsmanager:CreateSecret
+                - secretsmanager:DeleteSecret
+              Resource:
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
+                - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
             - Effect: Allow   # the roles created by connect-role.yaml: their name starts with the stack's name
               Action: sts:AssumeRole
               Resource: arn:aws:iam::*:role/claudios-readonly-*
