@@ -1,8 +1,8 @@
 # Guion del video de 5 minutos
 
-Primer paso del issue #16. Borrador del 13-12-2026, escrito con lo que funciona **ese día**: cada paso dice qué se ve, qué se hace, qué se dice, en qué estado está hoy y qué se hace si no funciona al grabar. Parte de [`docs/PLAN.md`](../PLAN.md) §6 y no lo cambia (lo cambian #55 y #56).
+Primer paso del issue #16. Borrador del 13-12-2026, escrito con lo que funciona **ese día**: cada paso dice qué se ve, qué se hace, qué se dice, en qué estado está hoy y qué se hace si no funciona al grabar, con su texto alterno cuando el Plan B cambia lo que se dice. Parte de [`docs/PLAN.md`](../PLAN.md) §6 y no lo cambia (lo cambian #55 y #56).
 
-**Duración: 4:40.** El reglamento pone el límite en 5:00 y quien lo excede queda descalificado, así que el guion deja 20 segundos de margen. Cada texto está medido a un ritmo cómodo de locución, de unas 130 palabras por minuto (no más de 2,2 por segundo). Los pasos con acciones en pantalla (3, 5 y 7) llevan menos texto a propósito, para dejar aire a lo que se ve.
+**Duración: 4:40.** El reglamento pone el límite en 5:00 y quien lo excede queda descalificado, así que el guion deja 20 segundos de margen. Cada texto, incluidas las variantes, está medido a un ritmo cómodo de locución, de unas 130 palabras por minuto (no más de 2,2 por segundo). Los pasos con acciones en pantalla (3, 5 y 7) llevan menos texto a propósito, para dejar aire a lo que se ve.
 
 ## Lo que manda el reglamento
 
@@ -15,11 +15,20 @@ Según [`docs/knowledge/competencia.md`](../knowledge/competencia.md) (reglament
 
 Los criterios y porcentajes del jurado no son públicos (#4 sigue abierto), así que el guion no se reparte según ningún peso. El «Favorito de la audiencia» sí está documentado y premia lo que la comunidad ve: el video tiene que entenderse solo.
 
+| Lo que pide el reglamento | Dónde se cubre |
+|---|---|
+| Objetivos de la solución | Paso 2 |
+| Componentes principales | Paso 9 (el diagrama) y los pasos 3 a 7, donde se ven funcionando |
+| Demo funcional | Pasos 3 a 8, según lo que funcione el día de grabar |
+| Cómo se usan los servicios de AWS | Paso 9 |
+| 5:00 como máximo | El guion suma 4:40 |
+| Código sin información sensible | Opcional: ningún paso lo muestra |
+
 ## Qué decimos del producto, y qué no
 
 La idea que defendemos, según la investigación #9: **una sola pantalla, de solo lectura y sin configurar cada pieza, para AWS, Supabase y Firebase, con la salud y el costo de cada servicio, nombres simples y qué revisar.** Cada dato dice si es real, estimado o demo.
 
-Respuesta corta a «¿por qué no un dashboard de CloudWatch?»: CloudWatch ve muy bien AWS; lo nuestro es una pantalla simple que junta lo de AWS con su costo y lo de Supabase y Firebase.
+La pregunta del jurado, «¿por qué no un dashboard de CloudWatch?», se responde con honestidad **dentro del paso 2**: CloudWatch ve muy bien AWS; lo nuestro es una pantalla simple que junta lo de AWS con su costo y lo de Supabase y Firebase.
 
 **No decir** (la evidencia está en contra, ver `docs/research/herramientas-existentes-y-diferencial.md`):
 
@@ -33,37 +42,39 @@ Respuesta corta a «¿por qué no un dashboard de CloudWatch?»: CloudWatch ve m
 | # | Tiempo | Qué se ve | Qué se hace | Estado hoy | Plan B |
 |---|---|---|---|---|---|
 | 1 | 0:00–0:20 | La consola de AWS con muchas pestañas | Se recorre rápido de una a otra | No depende del producto | Un collage fijo de capturas |
-| 2 | 0:20–0:40 | El Panel de Claudios | Se muestra la pantalla completa | Funciona en modo demo; con datos reales depende de #10 | Modo demo, con los sellos «Demo» a la vista |
-| 3 | 0:40–1:30 | Conectar cuentas y el enlace de CloudFormation | Se conecta AWS y se pega el identificador del rol | **No funciona de punta a punta hoy** | Cuenta ya conectada y capturas del enlace con el ID tapado, o se omite |
-| 4 | 1:30–2:00 | El Panel con servicios, salud y costo | Se señala un servicio en rojo y uno con aviso | Funciona en modo demo; con datos reales depende de #10 | Modo demo |
-| 5 | 2:00–2:35 | La página de un servicio | Se abren las métricas y se fija una | Fijar está en #59, sin fusionar | Solo las métricas, sin fijar |
-| 6 | 2:35–2:55 | Conectar Supabase y Firebase | Se muestran los dos proveedores en la misma pantalla | Conectores listos; sin probar con cuentas reales (#14) | Omitir el paso |
-| 7 | 2:55–3:30 | Límites y alertas | Se pulsa «Simular incidente» y salta la alerta | La tarjeta está en #58, sin fusionar; en vivo da 501 hasta #32 | Modo demo diciendo que es de ejemplo |
-| 8 | 3:30–3:50 | Copiloto de IA | Se hace una pregunta | `POST /copilot` da 501 hoy; #15 lo retomó Alex | Omitir el paso |
-| 9 | 3:50–4:30 | El diagrama de la arquitectura | Se nombran los servicios de AWS uno por uno | Basado en el README de hoy; #55 y #56 lo ajustan | Nombrar solo lo que esté desplegado ese día |
+| 2 | 0:20–0:50 | El Panel de Claudios | Se muestra la pantalla completa y se responde «¿por qué no CloudWatch?» | Funciona en modo demo; con datos reales depende de #10 | Modo demo, con los sellos «Demo» a la vista |
+| 3 | 0:50–1:35 | Conectar cuentas y el enlace de CloudFormation | Se conecta AWS y se pega el identificador del rol | **No funciona de punta a punta hoy** | Cuenta ya conectada y capturas con el ID tapado, o se omite |
+| 4 | 1:35–2:00 | El Panel con servicios, salud y costo | Se señala un servicio en rojo y uno con aviso | Funciona en modo demo; con datos reales depende de #10 | Modo demo |
+| 5 | 2:00–2:30 | La página de un servicio | Se abren las métricas y se fija una | Fijar está en #59, sin fusionar | Solo las métricas, sin fijar |
+| 6 | 2:30–2:50 | Supabase y Firebase junto a AWS | Se muestran los tres proveedores en el tablero | Conectores listos; sin probar con cuentas reales (#14) | Omitir el paso |
+| 7 | 2:50–3:25 | Límites y alertas | Se pulsa «Simular incidente» y salta la alerta | La tarjeta está en #58, sin fusionar; en vivo falla hasta #31 y #32 | Modo demo con su variante de texto |
+| 8 | 3:25–3:45 | Copiloto de IA | Se hace una pregunta | En vivo falla hasta #15; en demo contesta un ejemplo | Variante de demo, u omitir el paso |
+| 9 | 3:45–4:30 | El diagrama de la arquitectura | Se nombran los servicios de AWS uno por uno | Basado en el README de hoy; #55 y #56 lo ajustan | Variante reducida: solo lo desplegado ese día |
 | 10 | 4:30–4:40 | La URL de la demo y el repositorio | Se muestran los dos enlaces | La URL de hoy es del hito; la final sale de `main` | Mostrar el repositorio y el README |
 
 ## Antes de grabar
 
 1. **La API publicada al día** (#10, Sebastián). Se comprueba con `OPTIONS /services`: tiene que dejar de responder 401.
 2. **#58 y #59 fusionados** y el sitio de la demo reconstruido (#50), para que existan «Simular incidente» y «Fijar en mi tablero».
-3. **Un ensayo general de punta a punta** con la cuenta real: conectar, ver, fijar, simular, recibir el correo, preguntar al asistente. Lo que falle ahí se resuelve con su Plan B de la tabla, antes de grabar.
-4. **Las cuentas ya conectadas** antes de empezar a grabar el paso 3; la espera de CloudFormation se corta o se acelera, y se dice en pantalla («acelerado»).
-5. **Pantalla:** 1920×1080, zoom del navegador entre 110 % y 125 %, sin marcadores, sin notificaciones y una sola ventana.
-6. **Cronometrar la locución completa en voz alta:** tiene que durar 4:40 o menos, no solo caber en el papel.
-7. **Revisar «Qué tapar»**, abajo.
+3. **Un ensayo general de punta a punta** con la cuenta real: conectar, ver, fijar, simular, recibir el correo, preguntar al asistente. Lo que falle ahí se resuelve con su Plan B de la tabla, antes de grabar, y se elige para cada paso **el texto principal o su variante**: no se mezclan.
+4. **Confirmar la suscripción del correo** de las alertas en SNS: sin esa confirmación el correo del paso 7 no llega.
+5. **Las cuentas ya conectadas** antes de empezar a grabar el paso 3; la espera de CloudFormation se corta o se acelera, y se dice en pantalla («acelerado»). Conectar una cuenta pide la clave del equipo y el tablero no la tiene (decisión pendiente de Plataforma), así que lo hace quien tenga la clave, llamando a la API.
+6. **Pantalla:** 1920×1080, zoom del navegador entre 110 % y 125 %, sin marcadores, sin notificaciones y una sola ventana.
+7. **Cronometrar la locución completa en voz alta:** tiene que durar 4:40 o menos, no solo caber en el papel.
+8. **Revisar «Qué tapar»**, abajo.
 
 ## Cuándo decidir qué entra (propuesta, no es una decisión del equipo)
 
 - Después del ensayo general, cada paso que falló pasa a su Plan B. No se intenta arreglar durante la grabación.
 - El límite de entrega es el 14-12 a las 23:59, hora de México (15-12 a las 00:59 en Ecuador). Se propone **terminar de grabar con al menos tres horas de margen**, porque editar, exportar y subir también toman tiempo.
-- Si al final solo funcionan los pasos 1, 2, 4, 5 y 9 en modo demo, el video se entrega así, diciendo en pantalla que los datos son de demostración. Es más fuerte un video honesto de 3 minutos que uno de 5 con algo fingido.
+- Si al final solo funcionan los pasos 1, 2, 4, 5 y 9 en modo demo, el video dura unos 2:40 con el cierre. Es más fuerte un video honesto y corto que uno de 5 minutos con algo fingido.
 
 ## Qué tapar al grabar y al subir
 
 | Qué | Dónde aparece | Qué hacer |
 |---|---|---|
 | El número de cuenta de AWS (12 dígitos) | En el identificador del rol (`arn:aws:iam::<ID>:role/…`) y en la barra de la consola | Taparlo con un recuadro en la edición; no pausar el video sobre esa pantalla |
+| El identificador externo (`ExternalId`) | En el enlace de creación rápida de CloudFormation y en su pantalla de parámetros | No es un secreto de la cuenta, pero conviene taparlo |
 | Correos personales | La bandeja al mostrar el aviso, la barra del navegador | Usar un correo de demostración y ocultar la lista de otros mensajes |
 | La clave del equipo (`x-claudios-key`) | Cualquier pantalla de configuración o del terminal | No mostrarla ni pegarla; si se enseña código, que no la contenga |
 | Tokens de OAuth, llaves y secretos | Pantallas de Supabase, Google o la consola de AWS | No abrir esas páginas en cámara |
@@ -73,9 +84,9 @@ Si se muestra código, que sea un fragmento corto y sin secretos (el reglamento 
 
 ## Lista de revisión antes de entregar
 
-Resumen de `docs/knowledge/competencia.md` («Cómo nos medimos»):
+Resumen de `docs/knowledge/competencia.md` («Entregables» y «Cómo nos medimos»):
 
-- README completo, con la tabla «Cómo usamos AWS» solo con los servicios que la demo usa de verdad (#51).
+- Repositorio público en GitHub con el código y un README completo, con la tabla «Cómo usamos AWS» solo con los servicios que la demo usa de verdad (#51).
 - Demo en línea funcionando.
 - Video de 5:00 o menos que explica cada servicio de AWS usado.
 - Nada sensible en el repositorio ni en el video.
@@ -83,10 +94,13 @@ Resumen de `docs/knowledge/competencia.md` («Cómo nos medimos»):
 
 ## Dónde difiere este guion de `docs/PLAN.md` §6
 
+- Los siete pasos del plan se vuelven diez: se separan el problema y la solución, «conectar» y «ver el panel», y se agrega un cierre con la dirección de la demo.
 - El plan dice «en un clic»; el guion dice «sin llaves» y muestra los pasos reales.
-- El plan da por hecho que «llega el correo» y que el asistente responde: ambos pasos dependen de #31 y #15, y tienen Plan B.
+- El plan da por hecho que «llega el correo» y que el asistente responde: ambos pasos dependen de #31 y #15, y tienen su variante de texto y su Plan B.
 - El plan propone Supabase y Firebase siempre; el guion los condiciona a que se hayan probado con cuentas reales.
+- La frase final del plan, «la aplicación se monitorea a sí misma… con datos reales», se deja fuera de los cinco minutos: solo sería cierta si se conecta la cuenta de `claudios-demo`, y no hay tiempo para explicarla.
 - #55 reescribe §6 con los mismos siete pasos y agrega criterios sobre qué decir. Este guion es compatible; al fusionar #55 hay que releer los dos juntos.
+- Dato para el paso 9: retirado de la tabla por #56: Cognito.
 
 ## Los pasos
 
@@ -102,7 +116,7 @@ Resumen de `docs/knowledge/competencia.md` («Cómo nos medimos»):
 
 > Tienes un proyecto en AWS y, para saber cómo va, saltas entre diez pestañas de la consola. Los costos viven en otra parte, y la factura te sorprende cuando ya pasó. Nosotros lo juntamos en una sola pantalla.
 
-### Paso 2 · 0:20–0:40 · La solución
+### Paso 2 · 0:20–0:50 · La solución, y por qué no CloudWatch
 
 **Qué se ve:** el Panel de Claudios completo, con el menú de la izquierda.
 
@@ -112,91 +126,101 @@ Resumen de `docs/knowledge/competencia.md` («Cómo nos medimos»):
 
 **Plan B:** modo demo, con los sellos «Demo» a la vista y diciendo que son datos de demostración.
 
-> Esto es Claudios. Conectas tus cuentas una vez y ves, en un solo tablero, cada servicio con su salud, sus métricas y su costo. Solo lectura, nombres simples en español, y cada dato dice si es real, estimado o de demostración.
+> Esto es Claudios. Conectas tus cuentas una vez y ves, en un solo tablero, cada servicio con su salud, sus métricas y su costo, de solo lectura y con nombres simples. ¿Por qué no CloudWatch? CloudWatch ve muy bien AWS; nosotros juntamos en una pantalla simple lo de AWS, con su costo, y lo de Supabase y Firebase.
 
-### Paso 3 · 0:40–1:30 · Conectar AWS
+### Paso 3 · 0:50–1:35 · Conectar AWS
 
 **Qué se ve:** la pantalla «Conectar cuentas» y, al pulsar, el enlace de CloudFormation que crea el rol.
 
 **Qué se hace:** iniciar la conexión, crear la pila (la espera se acelera y se dice en pantalla), copiar el identificador del rol y pegarlo.
 
-**Estado hoy:** **no funciona de punta a punta.** (a) El tablero no ofrece AWS en «Conectar cuentas»: `CONNECTABLE` solo trae Supabase y Firebase en `apps/web/src/config.ts`, y falta esa pantalla (no tiene issue). (b) El backend de la conexión existe, pero el avance de Alex en #10 dice que nada se probó en AWS real. (c) La API publicada es anterior a #48, #49 y #57. (d) Conectar y escribir piden la clave del equipo, que el tablero no tiene; cómo la obtiene es una decisión pendiente de Plataforma. Además, el flujo real tiene varios pasos, no uno.
+**Estado hoy:** **no funciona de punta a punta.** (a) El tablero no ofrece AWS en «Conectar cuentas»: `CONNECTABLE` solo trae Supabase y Firebase en `apps/web/src/config.ts`, y falta esa pantalla (no tiene issue). (b) El backend de la conexión existe, pero el avance de Alex en #10 dice que nada se probó en AWS real. (c) La API publicada es anterior a #48, #49 y #57. (d) Conectar escribe, y escribir pide la clave del equipo, que el tablero no tiene: hoy la respuesta sería un 401, y cómo la obtiene es una decisión pendiente de Plataforma. Además, el flujo real tiene varios pasos, no uno.
 
-**Plan B:** la cuenta ya conectada antes de grabar, más capturas del enlace de CloudFormation con el número de cuenta tapado, y se cuenta el mecanismo sin mostrar la espera. Si ni eso funciona, se omite el paso y se pasa al Panel en modo demo.
+**Plan B:** la cuenta ya conectada antes de grabar (antes de grabar, punto 5), más capturas del enlace de CloudFormation con el número de cuenta tapado; se cuenta el mecanismo sin mostrar la espera, con la variante de texto. Requiere la API al día (#10) y a alguien con la clave. Si no se puede, se omite el paso: el video dura 45 segundos menos.
 
 > Para conectar AWS no pedimos llaves. Se abre un enlace de CloudFormation que crea, en tu cuenta, un rol con permisos de solo lectura, que únicamente nuestra aplicación puede usar. Esperamos a que termine; aquí lo aceleramos. Copiamos el identificador del rol, lo pegamos, y la cuenta queda conectada. Solo puede leer métricas, costos y registros.
+>
+> **Variante, cuenta ya conectada antes de grabar:** Para conectar AWS no pedimos llaves. Un enlace de CloudFormation crea, en tu cuenta, un rol con permisos de solo lectura, que únicamente nuestra aplicación puede usar. Esta cuenta ya la conectamos antes de grabar, porque tarda unos minutos. Solo puede leer métricas, costos y registros.
 
-### Paso 4 · 1:30–2:00 · Servicios, salud y costo
+### Paso 4 · 1:35–2:00 · Servicios, salud y costo
 
 **Qué se ve:** el Panel con «Gasto del mes», «Servicios» y la lista de servicios con su estado.
 
-**Qué se hace:** señalar un servicio en estado crítico y otro con aviso, y su costo del mes.
+**Qué se hace:** señalar un servicio en estado crítico y otro con aviso, su costo del mes, y un sello «Demo» o «Real».
 
 **Estado hoy:** funciona hoy en modo demo (resumen de gasto, servicios con salud y sellos «Demo»). Con una cuenta real depende de #10 y de conectar la cuenta.
 
 **Plan B:** modo demo, diciendo que los datos son de ejemplo.
 
-> En cuanto se conecta, aparecen solos los servicios que la cuenta usa, cada uno con su salud y con lo que ha costado este mes. Un servicio en rojo y otro con aviso se ven de un vistazo, sin abrir diez páginas.
+> En cuanto se conecta, aparecen solos los servicios que la cuenta usa, cada uno con su salud y su costo del mes. Un servicio en rojo y otro con aviso se ven de un vistazo. Y cada dato lleva su sello: real, estimado o demostración.
 
-### Paso 5 · 2:00–2:35 · Una métrica, fijada
+### Paso 5 · 2:00–2:30 · Una métrica, fijada
 
 **Qué se ve:** la página de un servicio, por ejemplo Lambda, con sus métricas.
 
 **Qué se hace:** señalar los nombres claros y la alerta sugerida, pulsar «Fijar en mi tablero» en una métrica y volver al Panel para verla ahí.
 
-**Estado hoy:** abrir un servicio con métricas curadas funciona en demo (catálogo de #35). «Fijar en mi tablero» está en el PR #59, sin fusionar. Contra la API real, las escrituras piden la clave del equipo.
+**Estado hoy:** abrir un servicio con métricas curadas funciona en demo (catálogo de #35). «Fijar en mi tablero» está en el PR #59, sin fusionar. Contra la API real, fijar escribe y pide la clave del equipo.
 
-**Plan B:** mostrar solo las métricas y la alerta sugerida, sin fijar.
+**Plan B:** mostrar solo las métricas y la alerta sugerida, sin fijar, con la variante de texto.
 
-> Abrimos un servicio, por ejemplo Lambda. Las métricas que importan tienen nombres claros, como errores o invocaciones, y una alerta sugerida. Si una nos interesa, la fijamos en nuestro tablero, y desde ese momento aparece en el panel principal.
+> Abrimos un servicio, por ejemplo Lambda. Las métricas que importan tienen nombres claros y una alerta sugerida. Si una nos interesa, la fijamos en el tablero, y aparece en el panel principal.
+>
+> **Variante, sin fijar:** Abrimos un servicio, por ejemplo Lambda. Las métricas que importan tienen nombres claros y una alerta sugerida.
 
-### Paso 6 · 2:35–2:55 · Supabase y Firebase
+### Paso 6 · 2:30–2:50 · Supabase y Firebase
 
-**Qué se ve:** la pantalla «Conectar cuentas» con Supabase y Firebase, y sus servicios en el Panel.
+**Qué se ve:** el Panel con los servicios de los tres proveedores en la misma lista.
 
-**Qué se hace:** mostrar los dos proveedores en la misma pantalla que AWS.
+**Qué se hace:** señalar un servicio de Supabase y uno de Firebase junto a los de AWS.
 
-**Estado hoy:** los conectores están fusionados (#46, #47 y #57). Faltan crear las apps de OAuth en Supabase y Google y probarlas con cuentas reales (#14). Con el plan Free de Supabase no se prometen métricas.
+**Estado hoy:** los conectores y su integración en la API están fusionados (#46, #47 y #57). Faltan crear las apps de OAuth en Supabase y Google y probarlas con cuentas reales (#14). En modo demo, «Conectar cuentas» solo muestra un aviso: no hay conexión real que mostrar. Con el plan Free de Supabase no se prometen métricas.
 
 **Plan B:** omitir el paso por completo y repartir sus 20 segundos entre los pasos 7 y 9. No se muestra nada que no se haya probado.
 
 > Y no solo AWS: Supabase y Firebase entran en el mismo tablero, también en solo lectura. Mostramos lo que cada proveedor nos permite leer con su plan.
 
-### Paso 7 · 2:55–3:30 · Un incidente simulado
+### Paso 7 · 2:50–3:25 · Un incidente simulado
 
 **Qué se ve:** «Límites y alertas», la tarjeta «Simular incidente» y el historial de alertas.
 
-**Qué se hace:** elegir un incidente, pulsar el botón, esperar a que aparezca la alerta y mostrar el correo.
+**Qué se hace:** elegir un incidente, pulsar el botón, esperar a que aparezca la alerta (la espera se corta en la edición y se dice) y mostrar el correo.
 
-**Estado hoy:** la tarjeta está en el PR #58, sin fusionar, y funciona en modo demo (alerta de ejemplo marcada «Demo» y el aviso de que no se envía correo). En vivo: `POST /simulate` responde 501 y `GET /alerts` con una cuenta conectada da una lista vacía, hasta que lleguen #32 y #31. El correo lo envía SNS (#31).
+**Estado hoy:** la tarjeta está en el PR #58, sin fusionar, y funciona en modo demo (alerta de ejemplo marcada «Demo» y el aviso de que no se envía correo). En vivo hoy, el tablero no tiene la clave del equipo y la respuesta sería un 401; con la clave, `POST /simulate` responde 501 hasta que llegue #32, y `GET /alerts` con una cuenta conectada da una lista vacía hasta que llegue #31. El correo lo envía SNS (#31).
 
-**Plan B:** mostrar la tarjeta en modo demo diciendo que es de demostración; enseñar un correo real solo si #31 ya llegó a enviar uno.
+**Plan B:** mostrar la tarjeta en modo demo con la variante de texto, que dice que es de demostración; enseñar un correo real solo si #31 ya llegó a enviar uno.
 
-> Ahora simulamos un incidente: una función que falla varias veces seguidas. Los errores suben, salta la alerta en el historial y nos llega un correo, enviado por Amazon SNS. Detrás hay una regla que se evalúa cada minuto.
+> Ahora simulamos un incidente: una función que falla varias veces seguidas. Los errores suben, salta la alerta en el historial y nos llega un correo, enviado por Amazon SNS. Detrás hay una regla que se evalúa cada minuto. Aquí cortamos la espera.
+>
+> **Variante, modo demo:** Ahora simulamos un incidente: una función que falla varias veces seguidas. En esta demostración la alerta es de ejemplo y no se envía correo. Así está diseñado: una regla se evalúa cada minuto y Amazon SNS envía el aviso.
 
-### Paso 8 · 3:30–3:50 · El asistente
+### Paso 8 · 3:25–3:45 · El asistente
 
 **Qué se ve:** la pantalla «Copiloto de IA».
 
 **Qué se hace:** escribir una pregunta, por ejemplo qué pasó con la alerta, y mostrar la respuesta.
 
-**Estado hoy:** #15 lo retomó Alex el 13-12 (rama `15-add-copilot`). `POST /copilot` responde 501 hoy. En modo demo el tablero contesta con un texto de ejemplo.
+**Estado hoy:** #15 lo retomó Alex el 13-12 (rama `15-add-copilot`). En vivo hoy, escribir pide la clave del equipo (401 sin ella) y `POST /copilot` responde 501 con ella. En modo demo el tablero contesta con un texto de ejemplo marcado «Demo».
 
-**Plan B:** omitir el paso y su frase; el tiempo se reparte entre los pasos 7 y 9.
+**Plan B:** la variante de demo, o omitir el paso y su frase; el tiempo se reparte entre los pasos 7 y 9.
 
-> Y podemos preguntarle al asistente qué pasó y qué revisar. Responde en español, con los datos de la propia cuenta.
+> Y podemos preguntarle al asistente qué pasó y qué revisar. Responde con los datos de la cuenta conectada.
+>
+> **Variante, modo demo:** Y podemos preguntarle al asistente qué pasó y qué revisar. Aquí responde con datos de ejemplo.
 
-### Paso 9 · 3:50–4:30 · Cómo usamos AWS
+### Paso 9 · 3:45–4:30 · Cómo usamos AWS
 
 **Qué se ve:** el diagrama de arquitectura de `docs/PLAN.md` §2, servicio por servicio.
 
 **Qué se hace:** señalar cada servicio mientras se nombra, en el orden del diagrama.
 
-**Estado hoy:** el texto sale de la tabla «Cómo usamos AWS» del README de hoy; #55 y #56 (sin fusionar) la ajustan. EventBridge y Bedrock dependen de #31 y #15. Regla del README: solo los servicios que la demo usa de verdad.
+**Estado hoy:** el texto sale de la tabla «Cómo usamos AWS» del README de hoy y la compara un verificador; #55 y #56 (sin fusionar) la ajustan, y #56 retira Cognito. EventBridge y Bedrock dependen de #31 y #15; Secrets Manager, de #14. Regla del README: solo los servicios que la demo usa de verdad.
 
-**Plan B:** nombrar únicamente los servicios que ese día estén desplegados y se usen, y borrar de la narración los demás.
+**Plan B:** la variante reducida: nombrar únicamente los servicios que ese día estén desplegados y se usen, y no decir los demás.
 
-> Así usamos AWS. Amplify publica el tablero. API Gateway y Lambda corren la lógica. CloudWatch y Cost Explorer son la fuente de las métricas y los costos. IAM, STS y CloudFormation hacen la conexión sin llaves. DynamoDB guarda reglas y alertas, EventBridge las evalúa y SNS envía los correos. Todo se despliega con SAM.
+> Así usamos AWS. Amplify publica el tablero. API Gateway y Lambda corren la lógica. CloudWatch y Cost Explorer son la fuente de las métricas y los costos. IAM, STS y CloudFormation hacen la conexión sin llaves, con la plantilla guardada en S3. DynamoDB guarda reglas y alertas, EventBridge las evalúa y SNS envía los correos. Bedrock responde al asistente y Secrets Manager guarda los tokens de Supabase y Google. Todo se despliega con SAM.
+>
+> **Variante reducida, solo lo desplegado:** Así usamos AWS. Amplify publica el tablero. API Gateway y Lambda corren la lógica. CloudWatch y Cost Explorer son la fuente de las métricas y los costos. IAM, STS y CloudFormation hacen la conexión sin llaves. DynamoDB guarda reglas y alertas. Todo se despliega con SAM.
 
 ### Paso 10 · 4:30–4:40 · Dónde probarlo
 
