@@ -1,3 +1,4 @@
+import { DEMO_ONLY_TEXT, canSimulate } from '../lib/incident'
 import { parseInstant } from '../lib/instant'
 import { teamKey } from '../lib/teamKey'
 import { fixtures } from './fixtures'
@@ -176,6 +177,8 @@ export function createApi(
     copilot: (question) => call('/copilot', post({ question })),
     // Only the scenario goes out: which function the incident hits is decided by the API, never by the board.
     simulate: async (scenario) => {
+      // A demo-only scenario (a cost spike) would be real money: the board refuses it here and POST /simulate never goes out.
+      if (!canSimulate(scenario, 'live')) throw new ApiError(400, 'demo_only_scenario', DEMO_ONLY_TEXT)
       let raw: unknown
       try {
         raw = await call('/simulate', post({ scenario }))
