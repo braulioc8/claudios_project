@@ -156,14 +156,27 @@ revisión contra `docs/knowledge/competencia.md`.
 ## 6. La demo y el video (5 minutos como máximo; pasarse descalifica)
 
 1. El problema en 20 segundos: la consola de AWS, diez pestañas, una factura sorpresa.
-2. Conecto mi cuenta de AWS en un clic; aparecen solos los servicios que uso, con salud y costo.
-3. Abro un servicio: métricas con nombres claros; fijo una en mi tablero.
-4. Supabase y Firebase en el mismo tablero.
-5. Aprieto "simular incidente": los errores suben en vivo, salta la alerta y llega el correo.
-6. Le pregunto al asistente qué pasó.
-7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio (el reglamento lo pide expresamente).
+2. Conecto mi cuenta de AWS sin entregar llaves (rol de solo lectura con CloudFormation); aparecen los servicios que uso
+   con su salud y su costo en AWS.
+3. Abro un servicio: métricas con nombres claros en español; fijo una en mi tablero.
+4. Supabase y Firebase en la misma pantalla, mostrando solo las capacidades verificadas según cada plan (sin prometer
+   métricas de Supabase en plan Free si el endpoint no las entrega).
+5. Aprieto "simular incidente": los errores reales suben en la función de prueba, salta la alerta en el historial y llega
+   el correo de Amazon SNS.
+6. Pregunto al asistente de IA qué pasó y qué revisar (condicionado a la verificación en vivo con Amazon Bedrock).
+7. Cómo usamos AWS: el diagrama de la sección 2, servicio por servicio, nombrando únicamente los servicios que la demo
+   usa de verdad (en línea con `README.md`, como exige el reglamento).
 
-La aplicación se monitorea a sí misma: sus propias Lambdas, API y tabla aparecen en el tablero, con datos reales.
+El guion detallado de grabación, con tiempos y plan B por paso, está en [`demo/guion-del-video.md`](demo/guion-del-video.md).
+Si la cuenta conectada en la demo aloja la propia pila de Claudios, sus servicios aparecen con datos reales; si no, este
+punto se omite dentro de los 5 minutos.
+
+> **Criterios del guion (#9, [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md)):**
+> al responder «¿por qué no un dashboard de CloudWatch?», enfocarse en que juntamos en una sola pantalla simple de solo
+> lectura la salud de los tres proveedores (AWS, Supabase y Firebase) y, en AWS, también el costo por servicio con nombres
+> simples en español. **Evitar** afirmar que somos los únicos que descubren servicios automáticamente, que ninguna otra
+> herramienta junta proveedores o tiene IA, competir por precio frente a los planes gratuitos existentes para estudiantes,
+> o decir «en un clic» para la conexión de AWS.
 
 ## 7. Lo que ya existía
 
