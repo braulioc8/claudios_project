@@ -30,12 +30,17 @@ NOW = datetime(2026, 12, 13, 20, 0, tzinfo=timezone.utc)
 class FakeCooldown:
     def __init__(self, error: Exception | None = None) -> None:
         self.scenarios: list[str] = []
+        self.released: list[str] = []
         self.error = error
 
-    def acquire(self, scenario: str) -> None:
+    def acquire(self, scenario: str) -> str:
         self.scenarios.append(scenario)
         if self.error:
             raise self.error
+        return "lease-token"
+
+    def release(self, token: str) -> None:
+        self.released.append(token)
 
 
 class FakeStreamingBody:
@@ -234,6 +239,22 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "provider_error")
         self.assertNotIn("999999999999", str(caught.exception))
 
+    def test_definitive_invoke_rejection_does_not_claim_effects_and_releases_cooldown(self) -> None:
+        class AccessDenied(Exception):
+            response = {"Error": {"Code": "AccessDeniedException", "Message": "private details"}}
+
+        self.client.invoke.side_effect = AccessDenied("private details")
+        with self.assertRaises(SimulationStartError) as caught:
+            self.start()
+
+        self.assertEqual(caught.exception.accepted, 0)
+        self.assertEqual(caught.exception.attempted, 1)
+        self.assertFalse(caught.exception.effects_possible)
+        self.assertFalse(caught.exception.partial)
+        self.assertEqual(caught.exception.reason, "AccessDeniedException")
+        self.assertEqual(self.cooldown.released, ["lease-token"])
+        self.assertNotIn("private details", str(caught.exception))
+
     def test_cooldown_stores_a_five_minute_workspace_lock(self) -> None:
         dynamodb = Mock()
         cooldown = DynamoSimulationCooldown(dynamodb, "app-table", "demo", clock=lambda: NOW)
@@ -242,8 +263,17 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(call["TableName"], "app-table")
         self.assertEqual(call["Item"]["pk"], {"S": "ws#demo"})
         self.assertEqual(call["Item"]["sk"], {"S": "simulation#cooldown"})
+        self.assertTrue(call["Item"]["leaseToken"]["S"])
         self.assertEqual(int(call["Item"]["ttl"]["N"]), int(NOW.timestamp()) + COOLDOWN_SECONDS)
         self.assertEqual(call["ConditionExpression"], "attribute_not_exists(pk) OR #ttl <= :now")
+
+    def test_cooldown_release_only_deletes_the_owned_lease(self) -> None:
+        dynamodb = Mock()
+        cooldown = DynamoSimulationCooldown(dynamodb, "app-table", "demo", clock=lambda: NOW)
+        cooldown.release("lease-token")
+        call = dynamodb.delete_item.call_args.kwargs
+        self.assertEqual(call["ConditionExpression"], "leaseToken = :token")
+        self.assertEqual(call["ExpressionAttributeValues"][":token"], {"S": "lease-token"})
 
     def test_dynamodb_conditional_write_becomes_cooldown_error(self) -> None:
         dynamodb = Mock()

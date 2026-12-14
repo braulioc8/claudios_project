@@ -221,7 +221,8 @@ class App:
             raise ApiError(503, "not_configured", str(error)) from None
         except SimulationStartError as error:
             code = "simulation_partial" if error.effects_possible else "simulation_failed"
-            details = {"accepted": error.accepted, "attempted": error.attempted, "partial": error.partial}
+            details = {"accepted": error.accepted, "attempted": error.attempted,
+                       "partial": error.partial, "reason": error.reason}
             raise ApiError(502, code, str(error), details) from None
         if not isinstance(result, Mapping) or result.get("scenario") != scenario:
             raise ApiError(502, "simulation_failed", "El simulador devolvió una respuesta no válida.")

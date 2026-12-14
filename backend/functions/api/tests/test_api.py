@@ -163,6 +163,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(body["code"], "simulation_partial")
         self.assertEqual(body["accepted"], 2)
         self.assertEqual(body["attempted"], 3)
+        self.assertEqual(body["reason"], "provider_error")
         self.assertTrue(body["partial"])
         self.assertIn("pudo producir un incidente", body["message"])
         check("Error", body)

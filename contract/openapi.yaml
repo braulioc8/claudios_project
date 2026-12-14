@@ -367,3 +367,4 @@ components:
         accepted: { type: integer, minimum: 0, description: Number of controlled probe invocations accepted before a partial failure. }
         attempted: { type: integer, minimum: 0, description: Number of controlled probe invocations attempted before failure. }
         partial: { type: boolean, description: Whether the simulator may already have produced observable effects. }
+        reason: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$", description: Safe diagnostic code for a simulator failure; never a raw provider message. }

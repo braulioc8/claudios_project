@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -35,6 +36,10 @@ SAFE_PROVIDER_CODES = frozenset(
         "ValidationException",
     }
 )
+DEFINITE_INVOKE_REJECTIONS = frozenset({
+    "AccessDenied", "AccessDeniedException", "InvalidParameterValueException",
+    "ResourceNotFoundException", "ThrottlingException", "TooManyRequestsException", "ValidationException",
+})
 
 
 class SimulationConfigurationError(RuntimeError):
@@ -48,10 +53,11 @@ class SimulationCoolingDown(RuntimeError):
 class SimulationStartError(RuntimeError):
     """The simulator could not complete every fixed probe invocation."""
 
-    def __init__(self, accepted: int, reason: str = "provider_error", attempted: int = 0) -> None:
+    def __init__(self, accepted: int, reason: str = "provider_error", attempted: int = 0,
+                 effects_possible: bool | None = None) -> None:
         self.accepted = accepted
         self.attempted = attempted
-        self.effects_possible = attempted > 0
+        self.effects_possible = (accepted > 0 or attempted > 0) if effects_possible is None else effects_possible
         self.partial = self.effects_possible
         self.reason = reason if reason in SAFE_PROVIDER_CODES or reason in {
             "provider_error",
@@ -194,16 +200,18 @@ class DynamoSimulationCooldown:
         self._workspace = workspace
         self._clock = clock
 
-    def acquire(self, scenario: str) -> None:
+    def acquire(self, scenario: str) -> str:
         now = self._clock()
         if now.tzinfo is None or now.utcoffset() is None:
             raise SimulationConfigurationError("El reloj de la simulación debe tener zona horaria.")
         now_seconds = int(now.timestamp())
+        token = uuid.uuid4().hex
         item = {
             "pk": {"S": f"ws#{self._workspace}"},
             "sk": {"S": "simulation#cooldown"},
             "ttl": {"N": str(now_seconds + COOLDOWN_SECONDS)},
             "scenario": {"S": scenario},
+            "leaseToken": {"S": token},
         }
         try:
             self._dynamodb.put_item(
@@ -213,11 +221,24 @@ class DynamoSimulationCooldown:
                 ExpressionAttributeNames={"#ttl": "ttl"},
                 ExpressionAttributeValues={":now": {"N": str(now_seconds)}},
             )
+            return token
         except Exception as error:
             code = _provider_code(error)
             if code == "ConditionalCheckFailedException":
                 raise SimulationCoolingDown("Espera unos minutos antes de iniciar otra simulación.") from None
             raise SimulationStartError(accepted=0, reason=_safe_provider_code(error)) from None
+
+    def release(self, token: str) -> None:
+        try:
+            self._dynamodb.delete_item(
+                TableName=self._table_name,
+                Key={"pk": {"S": f"ws#{self._workspace}"}, "sk": {"S": "simulation#cooldown"}},
+                ConditionExpression="leaseToken = :token",
+                ExpressionAttributeValues={":token": {"S": token}},
+            )
+        except Exception as error:
+            if _provider_code(error) != "ConditionalCheckFailedException":
+                raise RuntimeError("simulation cooldown release failed") from None
 
 
 def start_simulation(
@@ -245,9 +266,20 @@ def start_simulation(
         raise SimulationConfigurationError("El simulador solo puede usar una Lambda de su propia pila.")
 
     started_at = _iso_utc(clock())
-    cooldown.acquire(scenario)
+    cooldown_token = cooldown.acquire(scenario)
     accepted = 0
     attempted = 0
+
+    def fail(*, reason: str, effects_possible: bool) -> None:
+        if accepted == 0 and not effects_possible:
+            try:
+                cooldown.release(cooldown_token)
+            except Exception:
+                # The lease has a short TTL as a fallback if DynamoDB is unavailable.
+                pass
+        raise SimulationStartError(accepted=accepted, attempted=attempted, reason=reason,
+                                   effects_possible=effects_possible)
+
     for sequence in range(1, count + 1):
         payload = json.dumps({"scenario": scenario, "sequence": sequence}, separators=(",", ":")).encode("utf-8")
         attempted += 1
@@ -258,20 +290,20 @@ def start_simulation(
                 Payload=payload,
             )
         except Exception as error:
-            raise SimulationStartError(
-                accepted=accepted, attempted=attempted, reason=_safe_provider_code(error)
-            ) from None
+            reason = _safe_provider_code(error)
+            effects_possible = accepted > 0 or reason not in DEFINITE_INVOKE_REJECTIONS
+            fail(reason=reason, effects_possible=effects_possible)
         if not isinstance(response, Mapping):
-            raise SimulationStartError(accepted=accepted, attempted=attempted, reason="unexpected_status")
+            fail(reason="unexpected_status", effects_possible=True)
         if response.get("StatusCode") != 200:
             _close_payload(response.get("Payload"))
-            raise SimulationStartError(accepted=accepted, attempted=attempted, reason="unexpected_status")
+            fail(reason="unexpected_status", effects_possible=accepted > 0)
         if scenario == "lambda-errors" and not _is_expected_probe_error(response):
-            raise SimulationStartError(accepted=accepted, attempted=attempted, reason="unexpected_probe_result")
+            fail(reason="unexpected_probe_result", effects_possible=True)
         if scenario == "lambda-latency":
             _close_payload(response.get("Payload"))
             if response.get("FunctionError"):
-                raise SimulationStartError(accepted=accepted, attempted=attempted, reason="unexpected_probe_result")
+                fail(reason="unexpected_probe_result", effects_possible=True)
         accepted += 1
 
     return {"scenario": scenario, "startedAt": started_at}
