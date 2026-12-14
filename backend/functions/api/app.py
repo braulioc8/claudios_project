@@ -14,6 +14,8 @@ import pathlib
 import uuid
 from typing import Any, Callable, Mapping
 
+from backend.functions.copilot.assistant import Assistant, CopilotError
+
 from . import validation
 from .accounts import Accounts, explain
 from .store import Store
@@ -69,11 +71,12 @@ def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any)
 
 
 class App:
-    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "") -> None:
+    def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "",
+                 copilot: Assistant | None = None) -> None:
         if not write_key:
             raise ValueError("a write key is required")
-        self._store, self._key, self._accounts, self._dashboard_url = \
-            store, write_key, accounts, dashboard_url
+        self._store, self._key, self._accounts, self._dashboard_url, self._copilot = \
+            store, write_key, accounts, dashboard_url, copilot
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None) -> tuple[int, Any]:
@@ -90,10 +93,12 @@ class App:
                 return 200, self._read(path, query, authorized)
             if (method, path) == ("POST", "metrics/query"):
                 return 200, self._query(_json(body))
+            if (method, path) == ("POST", "copilot"):
+                return 200, self._ask_copilot(_json(body))
             return self._write(method, path, body, authorized)
         except validation.Invalid as error:
             return 400, {"code": "invalid_request", "message": str(error)}
-        except ApiError as error:
+        except (ApiError, CopilotError) as error:
             return error.status, {"code": error.code, "message": error.message}
 
     def _connected(self) -> list[dict[str, Any]]:
@@ -106,6 +111,17 @@ class App:
             return [s for s in fixture("metrics-query") if any(_same_metric(s["ref"], r) for r in refs)]
         invalid = ApiError(400, "invalid_request", "Alguna métrica no es de una cuenta o región conectada.")
         return _ask(invalid, self._accounts.query, connected, refs, *validation.metric_range(body))
+
+    def _ask_copilot(self, body: Any) -> Any:
+        """Public like the reads it makes: it changes nothing, and its daily limit bounds what it can cost."""
+        if self._copilot is None:
+            raise ApiError(503, "not_configured", "El copiloto no está configurado en este despliegue.")
+        return self._copilot.answer(
+            body, query=self._query, demo=not self._connected(),
+            # Costs of other periods need the key because each range is charged; the assistant can only ask for four.
+            read=lambda path, query: self._read(path, query, authorized=path == "costs"),
+            explain=lambda error: getattr(error, "message", str(error))
+            if isinstance(error, (ApiError, validation.Invalid)) else None)
 
     def _read(self, path: str, query: Mapping[str, str], authorized: bool) -> Any:
         connected = self._connected()
@@ -181,7 +197,7 @@ class App:
             return self._change_rule(method, item_id, body)
         if root == "connections" and self._accounts:
             return self._change_connection(method, item_id, body)
-        if (method, root) in (("POST", "connections"), ("DELETE", "connections"), ("POST", "simulate"), ("POST", "copilot")):
+        if (method, root) in (("POST", "connections"), ("DELETE", "connections"), ("POST", "simulate")):
             raise ApiError(501, "not_implemented", "Esta función todavía no está disponible.")
         raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
 

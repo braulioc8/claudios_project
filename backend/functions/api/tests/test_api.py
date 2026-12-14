@@ -94,7 +94,7 @@ class ApiTest(unittest.TestCase):
 
     def test_writes_need_the_key(self):
         for method, path in (("POST", "/alert-rules"), ("PUT", "/alert-rules/x"), ("DELETE", "/alert-rules/x"),
-                             ("PUT", "/dashboard"), ("POST", "/simulate"), ("POST", "/copilot"),
+                             ("PUT", "/dashboard"), ("POST", "/simulate"),
                              ("POST", "/connections/aws"), ("DELETE", "/connections/x")):
             for key in (None, "wrong", "clavé"):
                 with self.subTest(f"{method} {path} {key}"):
@@ -124,7 +124,7 @@ class ApiTest(unittest.TestCase):
                 check("Error", body)
 
     def test_pending_and_unknown_routes(self):
-        self.assertEqual(self.call("POST", "/copilot", {"question": "?"}, KEY)[0], 501)
+        self.assertEqual(self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)[0], 501)
         self.assertEqual(self.call("GET", "/nope")[0], 404)
         self.assertEqual(self.call("POST", "/services", key=KEY)[0], 404)
 

@@ -44,6 +44,11 @@ Parameters:
     Type: String
     Default: ''
     Description: Id of the project to show. Needed when the account that authorizes has several.
+  CopilotDailyQuestions:
+    Type: Number
+    Default: 200
+    MinValue: 0
+    Description: Questions the assistant answers per day for everyone together. Asking is public and Bedrock charges. 0 turns it off.
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
@@ -74,6 +79,7 @@ Resources:
     Properties:
       FunctionName: !Sub '${AWS::StackName}-api'
       Handler: backend.functions.api.handler.handler
+      Timeout: 29   # the assistant is the slowest route; API Gateway gives up at 30
       LoggingConfig:
         LogGroup: !Ref ApiLogGroup
       Environment:
@@ -91,6 +97,8 @@ Resources:
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
           FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
           FIREBASE_PROJECT: !Ref FirebaseProject
+          COPILOT_MODEL: amazon.nova-lite-v1:0
+          COPILOT_DAILY_QUESTIONS: !Ref CopilotDailyQuestions
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -98,7 +106,7 @@ Resources:
               Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
               Resource: !GetAtt AppTable.Arn
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem]
               Resource: !GetAtt CacheTable.Arn
             - Effect: Allow   # OAuth tokens of Supabase and Firebase
               Action:
@@ -109,6 +117,9 @@ Resources:
               Resource:
                 - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*
                 - !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*
+            - Effect: Allow   # the assistant: only this model, in this region
+              Action: bedrock:InvokeModel
+              Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
             - Effect: Allow   # the roles created by connect-role.yaml: their name starts with the stack's name
               Action: sts:AssumeRole
               Resource: arn:aws:iam::*:role/claudios-readonly-*

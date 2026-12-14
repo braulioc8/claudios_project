@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from backend.connectors import firebase, supabase
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import DynamoDBCostCache
+from backend.functions.copilot.assistant import Assistant, DailyQuota
 
 from .accounts import Accounts
 from .app import App
@@ -48,8 +49,13 @@ def _app(base_url: str) -> App:
             providers[name] = OAuthAccounts(
                 name, workspace=workspace, base_url=base_url, http=Http(), secrets=boto3.client("secretsmanager"),
                 states=connector.DynamoDBOAuthStateStore(dynamo, cache), **settings)
+    # One attempt and a short wait: the person is waiting, and API Gateway gives up at 30 s.
+    bedrock = boto3.client("bedrock-runtime", config=Config(connect_timeout=3, read_timeout=8,
+                                                             retries={"total_max_attempts": 1}))
+    copilot = Assistant(bedrock, os.environ["COPILOT_MODEL"],
+                        DailyQuota(dynamo, cache, int(os.environ["COPILOT_DAILY_QUESTIONS"])))
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
-               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""))
+               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), copilot)
 
 
 def respond(app: App, event: dict[str, Any]) -> dict[str, Any]:

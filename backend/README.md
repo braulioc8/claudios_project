@@ -178,7 +178,7 @@ Sirve las rutas de `contract/openapi.yaml`:
 - **Guardado en DynamoDB:** reglas, tablero y conexiones (`connections.py`). El ARN del rol y el identificador externo
   nunca salen por la API.
 - **Costo por servicio:** se omite si el servicio está en varias regiones, porque Cost Explorer no lo separa.
-- **Responden 501** hasta que existan: simular incidentes y el asistente.
+- **Responde 501** hasta que exista: simular incidentes.
 
 Conectar una cuenta de AWS: `POST /connections/aws/start` devuelve el enlace y el `externalId`; se crea la pila y, con
 el `RoleArn` de sus salidas, `POST /connections/aws`. El enlace vale una hora.
@@ -198,3 +198,31 @@ python -m backend.functions.api.local   # http://localhost:3001, sin AWS; clave 
 Para ver el tablero contra ella: `VITE_API_URL=http://localhost:3001`. Las rutas que cambian algo exigen el encabezado
 `x-claudios-key` (401 si falta); sin él, `GET /alert-rules` no muestra los correos de `notify` y `GET /costs` solo
 acepta el mes en curso, porque AWS cobra cada periodo nuevo.
+
+## El asistente (`backend/functions/copilot/`)
+
+`POST /copilot` recibe una pregunta y responde con los datos de las cuentas conectadas. Amazon Bedrock (Converse, modelo
+`amazon.nova-lite-v1:0`) decide qué consultar; `tools.py` lo lee de nuestra propia API:
+
+| Herramienta | Qué lee |
+|---|---|
+| `list_services` | Servicios, salud y costo del mes |
+| `compare_costs` | Este mes contra el anterior, o los últimos 7 días contra los 7 previos (solo AWS) |
+| `read_metrics` | Métricas principales de un servicio, hasta 72 horas atrás |
+| `read_logs` | Registros recientes (en AWS, la última hora) |
+| `list_alerts` | Alertas y reglas |
+
+- **Solo lee, y solo lo que ya es público.** La excepción son esos cuatro periodos de costo, que sin asistente piden la clave.
+- **No pide clave,** como las demás lecturas. Por eso tiene topes: preguntas por día entre todos (`CopilotDailyQuestions`,
+  200 si no se cambia; 0 lo apaga; al llegar responde 429), cinco vueltas al modelo y 600 tokens por respuesta.
+- **Costo:** USD 0.06 por millón de tokens de entrada y 0.24 de salida. Cada pregunta deja en los registros sus tokens y su
+  costo, nunca el texto. `compare_costs` puede sumar consultas a Cost Explorer (USD 0.01 cada una, en caché 6 horas).
+- **Sin cuentas conectadas,** la respuesta empieza con «Con datos de ejemplo:»; lo agrega el código, no el modelo.
+- Las horas se leen y se responden en UTC-6, porque el contrato no incluye la zona horaria de la persona.
+- `references` son las métricas que de verdad se consultaron.
+
+```bash
+PYTHONPATH=. python -m unittest discover -s backend/functions/copilot/tests -v
+```
+
+El servidor local no tiene Bedrock: ahí responde 503.
