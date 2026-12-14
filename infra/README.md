@@ -34,11 +34,18 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   | Dónde se crea | Organización → OAuth Apps | Google Cloud → APIs y servicios → Credenciales → ID de cliente OAuth (aplicación web) |
   | Dirección de retorno | `<ApiUrl>/connections/supabase/callback` | `<ApiUrl>/connections/firebase/callback` |
   | Permisos | Lectura de Projects y de Analytics | `firebase.readonly`, `monitoring.read` y `logging.read` |
-  | Parámetros | `SupabaseClientId`, `SupabaseClientSecret` | `FirebaseClientId`, `FirebaseClientSecret` |
+  | Parámetros | `SupabaseClientId`, `SupabaseClientSecretArn` | `FirebaseClientId`, `FirebaseClientSecret` |
   | Si hay varios proyectos | `SupabaseProject=<ref>` | `FirebaseProject=<id>` |
 
   En Google, activa las API de Firebase Management, Cloud Monitoring y Cloud Logging, y agrega como usuario de prueba la
   cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
+- Para Supabase, crea en Secrets Manager de la misma cuenta y región un secreto `claudios/oauth-clients/supabase/demo`
+  cuyo valor sea únicamente el client secret de la OAuth App. Configura `SupabaseClientSecretArn` con su ARN; la pila
+  entrega solo ese ARN a las Lambdas y les concede `secretsmanager:GetSecretValue` para ese ARN, condicionado a las
+  funciones API y evaluadora. Guarda el secreto fuera de `claudios/supabase/demo/*`, que el runtime reserva para los
+  tokens de conexión. Configura `SupabaseClientId` y `SupabaseClientSecretArn` juntos; la plantilla rechaza una
+  configuración parcial. No pases el secreto como parámetro de CloudFormation ni como variable de entorno. En
+  desarrollo local se puede usar `SUPABASE_CLIENT_SECRET` en un `.env` ignorado por Git.
 - **Lecturas públicas:** cualquiera que tenga la URL puede consultar servicios, métricas, costos del mes y registros
   únicamente de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, las cuentas reales
   no se muestran a lectores anónimos. Pedir explícitamente otra conexión devuelve `401`. Supabase y Firebase solo se

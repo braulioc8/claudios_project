@@ -146,7 +146,8 @@ def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any)
         raise invalid from None
     except RuntimeError as error:
         log.exception("provider failure")
-        raise ApiError(502, *explain(error)) from None
+        status = 503 if getattr(error, "code", None) in ("client_secret_unavailable", "not_configured") else 502
+        raise ApiError(status, *explain(error)) from None
 
 
 class App:
@@ -479,8 +480,13 @@ class App:
 
         With a dashboard, the answer is (302, its address) instead of a JSON body.
         """
-        if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.can_connect(provider):
+        if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.has_provider(provider):
             raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+        if not self._accounts.can_connect(provider):
+            error = self._accounts.connection_error(provider)
+            if error and getattr(error, "code", None) == "client_secret_unavailable":
+                raise ApiError(503, "provider_unavailable", "No pudimos validar la conexión ahora. Intenta de nuevo.")
+            raise ApiError(503, "not_configured", "Falta configurar este proveedor en el despliegue.")
         code, message = "connected", "Cuenta conectada."
         try:
             self._accounts.finish(provider, query)
@@ -504,6 +510,9 @@ class App:
                 ("aws", ""), ("aws", "start"), ("supabase", "start"), ("firebase", "start")):
             raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
         if not self._accounts.can_connect(provider):
+            error = self._accounts.connection_error(provider)
+            if error and getattr(error, "code", None) == "client_secret_unavailable":
+                raise ApiError(503, "provider_unavailable", "No pudimos validar la conexión ahora. Intenta de nuevo.")
             raise ApiError(503, "not_configured", "Falta configurar este proveedor en el despliegue.")
         if action == "start":
             return 200, self._accounts.start(provider)

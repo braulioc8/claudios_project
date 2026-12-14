@@ -34,10 +34,10 @@ Parameters:
     Type: String
     Default: ''
     Description: OAuth App of Supabase. Without it, Supabase cannot be connected.
-  SupabaseClientSecret:
+  SupabaseClientSecretArn:
     Type: String
     Default: ''
-    NoEcho: true
+    Description: ARN of the Supabase OAuth client secret in Secrets Manager; the secret is never a Lambda environment variable.
   SupabaseProject:
     Type: String
     Default: ''
@@ -62,11 +62,21 @@ Parameters:
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasSupabaseClientSecretArn: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
   EnableAlertEvaluationSchedule: !And
     - !Equals [!Ref EnableAlertEvaluation, 'true']
     - !Condition HasAlertEmail
 
 Rules:
+  SupabaseOAuthConfigurationIsComplete:
+    RuleCondition: !Or
+      - !Not [!Equals [!Ref SupabaseClientId, '']]
+      - !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SupabaseClientId, '']]
+        AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
+      - Assert: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+        AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
   AlertEvaluationRequiresEmail:
     RuleCondition: !Equals [!Ref EnableAlertEvaluation, 'true']
     Assertions:
@@ -114,7 +124,7 @@ Resources:
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
           DASHBOARD_URL: !Ref DashboardUrl
           SUPABASE_CLIENT_ID: !Ref SupabaseClientId
-          SUPABASE_CLIENT_SECRET: !Ref SupabaseClientSecret
+          SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
           FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
@@ -268,6 +278,24 @@ Resources:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
       RetentionInDays: 14
 
+  SupabaseOAuthSecretReadPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasSupabaseClientSecretArn
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-supabase-oauth-secret-read'
+      Roles: [!Ref ApiFunctionRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow   # only the API and evaluator can read the configured Supabase OAuth client secret
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref SupabaseClientSecretArn
+            Condition:
+              ArnEquals:
+                lambda:SourceFunctionArn:
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+
   AlertEvaluationFunction:
     Type: AWS::Serverless::Function
     Condition: EnableAlertEvaluationSchedule
@@ -292,7 +320,7 @@ Resources:
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn
           SUPABASE_CLIENT_ID: !Ref SupabaseClientId
-          SUPABASE_CLIENT_SECRET: !Ref SupabaseClientSecret
+          SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
           FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret

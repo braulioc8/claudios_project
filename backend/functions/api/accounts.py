@@ -17,6 +17,8 @@ _PROBLEMS = {
     "unauthorized": _RECONNECT,
     "token_expired": _RECONNECT,
     "refresh_failed": _RECONNECT,
+    "client_secret_unavailable": "La conexión OAuth no está disponible temporalmente. Intenta de nuevo.",
+    "not_configured": "Falta configurar correctamente el secreto OAuth de este proveedor.",
     "forbidden": "La cuenta no nos dio permiso para leer estos datos.",
     "plan_or_scope_restricted": "Supabase no dio acceso: falta el permiso o el plan del proyecto no lo incluye.",
     "insufficient_scope": "Faltó aceptar algún permiso de lectura. Conecta de nuevo y acéptalos todos.",
@@ -48,6 +50,17 @@ class Accounts:
 
     def can_connect(self, provider: str) -> bool:
         return provider in self._providers and getattr(self._providers[provider], "can_connect", True)
+
+    def has_provider(self, provider: str) -> bool:
+        """Whether this deployment has a provider adapter, even if its secret is temporarily unavailable."""
+        return provider in self._providers
+
+    def connection_error(self, provider: str) -> RuntimeError | None:
+        """Return a provider's last safe configuration error after a failed readiness check."""
+        if provider not in self._providers:
+            return None
+        error = getattr(self._providers[provider], "connection_error", None)
+        return error if isinstance(error, RuntimeError) else None
 
     def start(self, provider: str) -> dict[str, str]:
         return self._providers[provider].start()

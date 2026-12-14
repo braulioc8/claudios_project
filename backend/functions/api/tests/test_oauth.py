@@ -13,6 +13,7 @@ from backend.functions.api.app import App
 from backend.functions.api.connections import DynamoConnectionStore
 from backend.functions.api.handler import respond
 from backend.functions.api.oauth import OAuthAccounts
+from backend.functions.api.oauth_settings import OAuthClientSecretError
 from backend.functions.api.store import MemoryStore
 from backend.functions.api.tests.test_api import KEY, check
 
@@ -206,6 +207,89 @@ class OAuthTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/connections/aws/callback")[0], 404)
         self.assertEqual(self.call("POST", "/connections/firebase/start")[0], 401)
         self.assertEqual(self.call("GET", "/services")[1][0]["provenance"]["origin"], "demo")
+
+    def test_unavailable_oauth_secret_returns_retryable_service_error_on_callback(self):
+        def unavailable():
+            raise OAuthClientSecretError("supabase", "ThrottlingException")
+
+        provider = OAuthAccounts(
+            "supabase", workspace="demo", client_id="id", client_secret="", base_url="https://api.example.com",
+            states=None, secrets=self.secrets, http=self.web, client_secret_loader=unavailable,
+        )
+        app = App(MemoryStore(), KEY, Accounts("demo", DynamoConnectionStore(self.dynamo, "app"),
+                                               {"supabase": provider}))
+
+        status, body = app.handle("GET", "/connections/supabase/callback",
+                                  {"state": "state", "code": "code"}, None, None)
+
+        self.assertEqual(status, 503)
+        self.assertEqual(body["code"], "provider_unavailable")
+
+    def test_oauth_start_reports_transient_secret_failure_and_retries(self):
+        attempts = ["failed", "recovered"]
+
+        def load_secret():
+            result = attempts.pop(0)
+            if result == "failed":
+                raise OAuthClientSecretError("supabase", "ThrottlingException")
+            return "recovered-secret"
+
+        provider = OAuthAccounts(
+            "supabase", workspace="demo", client_id="id", client_secret="", base_url="https://api.example.com",
+            states=supabase.DynamoDBOAuthStateStore(self.dynamo, "cache"), secrets=self.secrets, http=self.web,
+            client_secret_loader=load_secret,
+        )
+        app = App(MemoryStore(), KEY, Accounts("demo", DynamoConnectionStore(self.dynamo, "app"),
+                                               {"supabase": provider}))
+
+        status, body = app.handle("POST", "/connections/supabase/start", {}, None, KEY)
+        self.assertEqual(status, 503)
+        self.assertEqual(body["code"], "provider_unavailable")
+
+        status, body = app.handle("POST", "/connections/supabase/start", {}, None, KEY)
+        self.assertEqual(status, 200)
+        self.assertIn("url", body)
+
+    def test_refresh_preserves_typed_secret_failure(self):
+        def unavailable():
+            raise OAuthClientSecretError("supabase", "ThrottlingException")
+
+        provider = OAuthAccounts(
+            "supabase", workspace="demo", client_id="id", client_secret="", base_url="https://api.example.com",
+            states=None, secrets=self.secrets, http=self.web, client_secret_loader=unavailable,
+        )
+
+        with self.assertRaises(OAuthClientSecretError) as caught:
+            provider._refresh("sb-1")
+
+        self.assertEqual(caught.exception.code, "client_secret_unavailable")
+
+    def test_provider_read_returns_retryable_status_for_secret_dependency_failure(self):
+        class Provider:
+            def __init__(self, error):
+                self._error = error
+
+            @property
+            def can_connect(self):
+                return True
+
+            def services(self, connection):
+                raise self._error
+
+        store = DynamoConnectionStore(self.dynamo, "app")
+        cases = (("ThrottlingException", "client_secret_unavailable"), ("AccessDeniedException", "not_configured"))
+
+        for index, (reason, code) in enumerate(cases):
+            with self.subTest(reason=reason):
+                connection_id = f"sb-{index}"
+                store.save("demo", {"id": connection_id, "provider": "supabase", "status": "connected"})
+                provider = Provider(OAuthClientSecretError("supabase", reason))
+                app = App(MemoryStore(), KEY, Accounts("demo", store, {"supabase": provider}))
+
+                status, body = app.handle("GET", "/services", {}, None, KEY)
+
+                self.assertEqual(status, 503)
+                self.assertEqual(body["code"], code)
 
     def test_the_person_returns_to_the_dashboard(self):
         self.app = self.make_app("https://demo.example.com/")

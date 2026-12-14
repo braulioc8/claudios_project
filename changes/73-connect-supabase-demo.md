@@ -1,0 +1,1 @@
+La conexión Supabase de la demo mantiene el client secret en AWS Secrets Manager y autoriza únicamente lecturas del proyecto elegido. La verificación real de OAuth y de las respuestas del plan Free se registra cuando la persona dueña confirma la aplicación.
