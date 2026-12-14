@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, createApi } from './client'
 import { fixtures } from './fixtures'
 
+/** A key for the tests that call a live write: the board never sends one it does not have. */
+const TEAM_KEY = 'k-test-123'
+
 describe('api client', () => {
   it('without a URL it serves the contract fixtures (demo mode)', async () => {
     const api = createApi('')
@@ -28,6 +31,29 @@ describe('api client', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'forbidden', message: 'No tienes permiso.' }), { status: 403 }))
     const api = createApi('https://api.example.test', fetchMock)
     await expect(api.services()).rejects.toMatchObject({ name: 'ApiError', status: 403, code: 'forbidden', message: 'No tienes permiso.' })
+  })
+  it('demo: the pinned widgets start from the fixture and what you save lasts only for that client', async () => {
+    const api = createApi('')
+    expect(await api.dashboard()).toEqual(fixtures.dashboard)
+    const saved = await api.saveDashboard({ widgets: [] })
+    expect(saved.widgets).toEqual([])
+    expect((await api.dashboard()).widgets).toEqual([])
+    expect(await createApi('').dashboard()).toEqual(fixtures.dashboard)   // nothing was persisted anywhere
+  })
+  it('live: saving the dashboard PUTs the whole list to /dashboard', async () => {
+    const body = { widgets: [{ id: 'w1', title: 'Errores', kind: 'metric' }] }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))
+    const api = createApi('https://api.example.test', fetchMock, () => TEAM_KEY)
+    expect(await api.saveDashboard(body as never)).toEqual(body)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.example.test/dashboard')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body)).toEqual(body)
+  })
+  it('live: a failed save is an ApiError, so the view can say it was not saved', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'invalid_dashboard', message: 'El tablero no es válido.' }), { status: 400 }))
+    const api = createApi('https://api.example.test', fetchMock, () => TEAM_KEY)
+    await expect(api.saveDashboard({ widgets: [] })).rejects.toMatchObject({ name: 'ApiError', status: 400, message: 'El tablero no es válido.' })
   })
   it('keeps a generic message when the error body is not JSON', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('boom', { status: 502 }))
@@ -126,3 +152,39 @@ describe('writes and the team key', () => {
   })
 })
 
+describe('PUT /dashboard and the team key', () => {
+  const body = { widgets: [{ id: 'w1', title: 'Errores', kind: 'metric' }] }
+  const answer = (payload: unknown, status: number) => vi.fn().mockResolvedValue(new Response(JSON.stringify(payload), { status }))
+  const sentInit = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls[0][1] as { method: string; headers: Record<string, string>; body: string }
+
+  it('sends the team key in x-claudios-key, never in the URL', async () => {
+    const fetchMock = answer(body, 200)
+    expect(await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never)).toEqual(body)
+    expect(sentInit(fetchMock).method).toBe('PUT')
+    expect(sentInit(fetchMock).headers['x-claudios-key']).toBe(TEAM_KEY)
+    expect(fetchMock.mock.calls[0][0]).not.toContain(TEAM_KEY)
+  })
+  it('without a key nothing is sent, and the error says where to type it', async () => {
+    const fetchMock = answer(body, 200)
+    const err = await createApi('https://api.example.test', fetchMock, () => '').saveDashboard(body as never).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 401, code: 'team_key_missing' })
+    expect(err.message).toContain('Conectar cuentas')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('a wrong key (401 from the API) says the key is wrong and never repeats it', async () => {
+    const fetchMock = answer({ code: 'unauthorized', message: 'Esta acción necesita la clave del equipo.' }, 401)
+    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).saveDashboard(body as never).catch((e) => e)
+    expect(err).toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(err.message).toContain('no es correcta')
+    expect(err.message).not.toContain(TEAM_KEY)
+  })
+  it('reading the dashboard needs no key and does not send it', async () => {
+    const fetchMock = answer(body, 200)
+    await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).dashboard()
+    expect(sentInit(fetchMock).headers).not.toHaveProperty('x-claudios-key')
+    const noKey = answer(body, 200)
+    await createApi('https://api.example.test', noKey, () => '').dashboard()
+    expect(noKey).toHaveBeenCalledOnce()
+  })
+})
