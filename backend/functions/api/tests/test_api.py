@@ -148,7 +148,8 @@ class ApiTest(unittest.TestCase):
     def test_bad_rules_are_rejected(self):
         limit = RULE["threshold"]
         for change in ({"name": " "}, {"name": "Contact alice@example.com"}, {"name": "x" * 101},
-                       {"target": None}, {"target": {"kind": "metric"}}, {"notify": ["x"]},
+                       {"target": None}, {"target": {"kind": "metric"}},
+                       {"target": {"kind": "cost", "scope": "forecast-month"}}, {"notify": ["x"]},
                        {"enabled": 1}, {"threshold": {**limit, "value": True}},
                        {"threshold": {**limit, "value": float("nan")}}, {"threshold": {**limit, "windowMinutes": 0}}):
             with self.subTest(str(change)):

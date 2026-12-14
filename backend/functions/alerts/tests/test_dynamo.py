@@ -96,10 +96,25 @@ class DynamoInfrastructureTests(unittest.TestCase):
         secret_read_write = next(
             item for item in statements if "secretsmanager:GetSecretValue" in item.get("Action", [])
         )
+        secret_resources = [
+            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/supabase/*"},
+            {"!Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:claudios/firebase/*"},
+        ]
+        self.assertEqual(set(secret_read_write["Action"]), {
+            "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"
+        })
+        self.assertEqual(secret_read_write["Resource"], secret_resources)
         self.assertEqual(
             secret_read_write["Condition"],
             {"ArnEquals": {"lambda:SourceFunctionArn": [api_arn, evaluator_arn]}},
         )
+        secret_lifecycle = next(
+            item for item in statements if "secretsmanager:CreateSecret" in item.get("Action", [])
+        )
+        self.assertEqual(set(secret_lifecycle["Action"]), {
+            "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret"
+        })
+        self.assertEqual(secret_lifecycle["Resource"], secret_resources)
 
         sns = next(item for item in statements if "sns:Publish" in item.get("Action", []))
         self.assertEqual(sns["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})

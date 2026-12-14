@@ -51,7 +51,7 @@ def alert_rule(body: Any) -> dict[str, Any]:
     if kind == "metric":
         _ref(target.get("ref"))
     else:
-        _need(target.get("scope") in ("month-to-date", "forecast-month"), "El alcance del costo no es válido.")
+        _need(target.get("scope") == "month-to-date", "El alcance del costo no es válido.")
         _need("connectionId" not in target or _text(target["connectionId"]), "La conexión no es válida.")
     limit = body.get("threshold")
     _need(isinstance(limit, dict) and limit.get("op") in ("gt", "lt"), "El umbral necesita op: gt o lt.")
