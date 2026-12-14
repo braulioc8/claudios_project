@@ -4,7 +4,7 @@ import type { Dashboard, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { clock, firingRuleIds, monthRange, relativeTime, usd, worstOrigin } from '../lib/format'
 import { seriesFor } from '../lib/metrics'
-import { pinnedRefs } from '../lib/pins'
+import { pinnedItems } from '../lib/pins'
 import { usePins } from '../lib/usePins'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
@@ -13,20 +13,25 @@ import { Icon, providerIcon, providerName } from '../ui/Icon'
 import { LineChart } from '../ui/LineChart'
 import { PinButton } from '../ui/PinButton'
 
+const MAX_PINNED = 20   // the contract allows up to 20 refs per metrics query
+
 export function Panel() {
   const state = useData(async () => {
     const { from, to } = monthRange()
     const [services, costs, events, rules, logs, connections] = await Promise.all([
       api.services(), api.costs(from, to), api.alerts(), api.alertRules(), api.logs(6), api.connections(),
     ])
-    // The pinned metrics are an extra: if they cannot be loaded, the rest of the panel still works.
-    const dashboard = await api.dashboard().catch(() => undefined)
-    const refs = dashboard ? pinnedRefs(dashboard).slice(0, 20) : []   // the contract allows up to 20 refs per query
+    // The pinned metrics are an extra: if they cannot be loaded, the rest of the panel still works, and says so.
+    let dashboardFailed = false
+    const dashboard = await api.dashboard().catch(() => { dashboardFailed = true; return undefined })
+    const refs = (dashboard ? pinnedItems(dashboard) : []).slice(0, MAX_PINNED).map((i) => i.ref)
     const now = new Date()
+    let seriesFailed = false
     const pinnedSeries = refs.length
-      ? await api.queryMetrics({ refs, from: new Date(now.getTime() - 3 * 3600 * 1000).toISOString(), to: now.toISOString(), periodSeconds: 300 }).catch((): Series[] => [])
+      ? await api.queryMetrics({ refs, from: new Date(now.getTime() - 3 * 3600 * 1000).toISOString(), to: now.toISOString(), periodSeconds: 300 })
+          .catch((): Series[] => { seriesFailed = true; return [] })
       : []
-    return { services, costs, events, rules, logs, connections, dashboard, pinnedSeries }
+    return { services, costs, events, rules, logs, connections, dashboard, dashboardFailed, pinnedSeries, seriesFailed }
   })
 
   return (
@@ -51,7 +56,7 @@ export function Panel() {
         <span className="legend-item"><ProvenanceBadge origin="demo" /> datos de ejemplo</span>
       </div>
       <Async state={state}>
-        {({ services, costs, events, rules, logs, connections, dashboard, pinnedSeries }) => {
+        {({ services, costs, events, rules, logs, connections, dashboard, dashboardFailed, pinnedSeries, seriesFailed }) => {
           const total = costs.reduce((s, c) => s + c.amountUsd, 0)
           const firing = firingRuleIds(events)
           const alarms = services.filter((s) => s.health === 'alarm').length
@@ -83,7 +88,10 @@ export function Panel() {
                 </div>
               </section>
 
-              {dashboard && <Fijadas dashboard={dashboard} series={pinnedSeries} />}
+              {dashboard && <Fijadas dashboard={dashboard} series={pinnedSeries} seriesFailed={seriesFailed} />}
+              {dashboardFailed && (
+                <p className="muted small"><Icon name="alert-triangle" size={14} /> No pudimos leer tus métricas fijadas. El resto del panel funciona; usa «Actualizar» para reintentar.</p>
+              )}
 
               <section aria-labelledby="h-servicios">
                 <h2 id="h-servicios">Tus servicios</h2>
@@ -137,9 +145,10 @@ export function Panel() {
 }
 
 /** The metrics the person pinned from a service's page. Cost, alerts and logs already have their own place on the panel. */
-function Fijadas({ dashboard, series }: { dashboard: Dashboard; series: Series[] }) {
+function Fijadas({ dashboard, series, seriesFailed }: { dashboard: Dashboard; series: Series[]; seriesFailed: boolean }) {
   const pins = usePins(dashboard)
-  const widgets = (pins.dashboard?.widgets ?? []).filter((w) => w.kind === 'metric' && w.refs?.length)
+  const all = pinnedItems(pins.dashboard ?? { widgets: [] })   // one card per pinned metric, also for widgets that group several
+  const items = all.slice(0, MAX_PINNED)
   const demo = api.mode === 'demo'
   return (
     <section aria-labelledby="h-fijadas">
@@ -149,25 +158,25 @@ function Fijadas({ dashboard, series }: { dashboard: Dashboard; series: Series[]
       </div>
       {demo && <p className="muted small">Modo demostración: lo que fijes o quites se guarda solo mientras tengas la página abierta.</p>}
       {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
-      {widgets.length === 0 ? (
+      {items.length === 0 ? (
         <Empty>Aún no fijas ninguna métrica. Abre un servicio y pulsa «Fijar en mi tablero» en la que quieras ver aquí.</Empty>
       ) : (
         <div className="metrics">
-          {widgets.map((w) => {
-            const ref = w.refs![0]
+          {items.map(({ key, title, ref }) => {
             const s = seriesFor(series, ref)
             const last = s?.points[s.points.length - 1]
             return (
-              <section className="card" key={w.id} aria-label={w.title}>
-                <div className="kpi-head"><h3>{w.title}</h3>{s && <Prov p={s.provenance} />}</div>
+              <section className="card" key={key} aria-label={title}>
+                <div className="kpi-head"><h3>{title}</h3>{s && <Prov p={s.provenance} />}</div>
                 {last && s && <p className="kpi-value">{last.v} <span className="muted small">{s.unit}</span></p>}
-                {s ? <LineChart series={s} /> : <Empty>Sin datos para esta métrica.</Empty>}
-                <PinButton pinned busy={pins.busy} onClick={() => pins.toggle({ ref, title: w.title })} />
+                {s ? <LineChart series={s} /> : <Empty>{seriesFailed ? 'No pudimos cargar los datos de esta métrica.' : 'Sin datos para esta métrica.'}</Empty>}
+                <PinButton pinned busy={pins.busy} onClick={() => pins.toggle({ ref, title })} />
               </section>
             )
           })}
         </div>
       )}
+      {all.length > MAX_PINNED && <p className="muted small">Mostramos las primeras {MAX_PINNED} de {all.length} métricas fijadas.</p>}
     </section>
   )
 }

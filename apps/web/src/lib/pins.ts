@@ -5,6 +5,12 @@ import { refKey } from './metrics'
 export const pinnedRefs = (d: Dashboard): MetricRef[] =>
   d.widgets.filter((w) => w.kind === 'metric').flatMap((w) => w.refs ?? [])
 
+/** One entry per pinned metric, with the title of the widget it sits in: what the panel draws, one card each. */
+export const pinnedItems = (d: Dashboard): { key: string; title: string; ref: MetricRef }[] =>
+  d.widgets
+    .filter((w) => w.kind === 'metric')
+    .flatMap((w) => (w.refs ?? []).map((ref) => ({ key: `${w.id}|${refKey(ref)}`, title: w.title, ref })))
+
 export const isPinned = (d: Dashboard, ref: MetricRef): boolean => pinnedRefs(d).some((r) => refKey(r) === refKey(ref))
 
 /** A new dashboard with the metric added at the end. Pinning something already pinned changes nothing. */

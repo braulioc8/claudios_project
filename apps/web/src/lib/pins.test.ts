@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Dashboard, MetricRef } from '../api/types'
 import { refKey } from './metrics'
-import { isPinned, pinMetric, pinnedRefs, togglePin, unpinMetric } from './pins'
+import { isPinned, pinMetric, pinnedItems, pinnedRefs, togglePin, unpinMetric } from './pins'
 
 const ref = (metric: string, dimensions: Record<string, string> = { FunctionName: 'f' }): MetricRef => ({
   connectionId: 'conn-aws-1', service: 'AWS/Lambda', metric, dimensions, stat: 'Sum', region: 'us-east-2',
@@ -49,6 +49,22 @@ describe('pinMetric / unpinMetric', () => {
   it('unpinning something that is not pinned changes nothing', () => {
     const d = pinMetric(empty, { ref: ref('Errors'), title: 'a' })
     expect(unpinMetric(d, ref('Duration')).widgets).toEqual(d.widgets)
+  })
+})
+
+describe('pinnedItems', () => {
+  it('gives one entry per pinned metric, also for a widget that groups several, and skips the other widgets', () => {
+    const d: Dashboard = {
+      widgets: [
+        { id: 'w1', title: 'Gasto del mes', kind: 'cost' },
+        { id: 'w2', title: 'Errores', kind: 'metric', refs: [ref('Errors'), ref('Invocations')] },
+        { id: 'w3', title: 'Duración', kind: 'metric', refs: [ref('Duration')] },
+      ],
+    }
+    const items = pinnedItems(d)
+    expect(items.map((i) => [i.title, i.ref.metric])).toEqual([['Errores', 'Errors'], ['Errores', 'Invocations'], ['Duración', 'Duration']])
+    expect(new Set(items.map((i) => i.key)).size).toBe(3)   // each card has its own key
+    expect(pinnedItems(empty)).toEqual([])
   })
 })
 
