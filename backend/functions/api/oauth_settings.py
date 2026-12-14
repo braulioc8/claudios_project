@@ -45,8 +45,9 @@ def _safe_reason(error: Exception) -> str:
 def load_oauth_client_secret(provider: str, *, environ: Mapping[str, str], secrets_client: Any) -> str:
     """Load a configured provider secret from Secrets Manager, with local-env fallback for development.
 
-    Deployed Supabase functions receive only ``SUPABASE_CLIENT_SECRET_ARN``. The plain
-    ``*_CLIENT_SECRET`` environment variable remains available for local development.
+    Deployed Supabase and Firebase functions receive only their provider-specific
+    ``*_CLIENT_SECRET_ARN``. The plain ``*_CLIENT_SECRET`` environment variable remains
+    available for local development.
     Provider and AWS errors are deliberately sanitized so SDK details never escape to logs or HTTP.
     """
     prefix = provider.upper()

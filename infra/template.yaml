@@ -50,10 +50,10 @@ Parameters:
     Type: String
     Default: ''
     Description: OAuth client of Google. Without it, Firebase cannot be connected.
-  FirebaseClientSecret:
+  FirebaseClientSecretArn:
     Type: String
     Default: ''
-    NoEcho: true
+    Description: ARN of the Firebase OAuth client secret in Secrets Manager; the secret is never a Lambda environment variable.
   FirebaseProject:
     Type: String
     Default: ''
@@ -67,6 +67,7 @@ Parameters:
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
   HasSupabaseClientSecretArn: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+  HasFirebaseClientSecretArn: !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
   EnableAlertEvaluationSchedule: !And
     - !Equals [!Ref EnableAlertEvaluation, 'true']
     - !Condition HasAlertEmail
@@ -81,6 +82,15 @@ Rules:
         AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
       - Assert: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
         AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
+  FirebaseOAuthConfigurationIsComplete:
+    RuleCondition: !Or
+      - !Not [!Equals [!Ref FirebaseClientId, '']]
+      - !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref FirebaseClientId, '']]
+        AssertDescription: Set FirebaseClientId and FirebaseClientSecretArn together.
+      - Assert: !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
+        AssertDescription: Set FirebaseClientId and FirebaseClientSecretArn together.
   AlertEvaluationRequiresEmail:
     RuleCondition: !Equals [!Ref EnableAlertEvaluation, 'true']
     Assertions:
@@ -132,7 +142,7 @@ Resources:
           SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
-          FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
+          FIREBASE_CLIENT_SECRET_ARN: !Ref FirebaseClientSecretArn
           FIREBASE_PROJECT: !Ref FirebaseProject
           PROBE_FUNCTION_ARN: !GetAtt ChaosProbeFunction.Arn
           COPILOT_MODEL: amazon.nova-lite-v1:0
@@ -301,6 +311,24 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
                   - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
 
+  FirebaseOAuthSecretReadPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasFirebaseClientSecretArn
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-firebase-oauth-secret-read'
+      Roles: [!Ref ApiFunctionRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow   # only the API and evaluator can read the configured Firebase OAuth client secret
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref FirebaseClientSecretArn
+            Condition:
+              ArnEquals:
+                lambda:SourceFunctionArn:
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+
   AlertEvaluationFunction:
     Type: AWS::Serverless::Function
     Condition: EnableAlertEvaluationSchedule
@@ -328,7 +356,7 @@ Resources:
           SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
-          FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
+          FIREBASE_CLIENT_SECRET_ARN: !Ref FirebaseClientSecretArn
           FIREBASE_PROJECT: !Ref FirebaseProject
       Events:
         EveryMinute:
