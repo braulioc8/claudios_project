@@ -10,7 +10,13 @@ from jsonschema import Draft202012Validator
 import yaml
 
 from backend.functions.api.app import App, fixture
-from backend.functions.api.handler import respond
+from backend.functions.api.handler import (
+    _aws_client_config,
+    _bedrock_client_config,
+    _quota_client_config,
+    _store_client_config,
+    respond,
+)
 from backend.functions.api.store import DynamoStore, MemoryStore
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
@@ -94,7 +100,7 @@ class ApiTest(unittest.TestCase):
 
     def test_writes_need_the_key(self):
         for method, path in (("POST", "/alert-rules"), ("PUT", "/alert-rules/x"), ("DELETE", "/alert-rules/x"),
-                             ("PUT", "/dashboard"), ("POST", "/simulate"), ("POST", "/copilot"),
+                             ("PUT", "/dashboard"), ("POST", "/simulate"),
                              ("POST", "/connections/aws"), ("DELETE", "/connections/x")):
             for key in (None, "wrong", "clavé"):
                 with self.subTest(f"{method} {path} {key}"):
@@ -124,7 +130,7 @@ class ApiTest(unittest.TestCase):
                 check("Error", body)
 
     def test_pending_and_unknown_routes(self):
-        self.assertEqual(self.call("POST", "/copilot", {"question": "?"}, KEY)[0], 501)
+        self.assertEqual(self.call("POST", "/simulate", {"scenario": "lambda-errors"}, KEY)[0], 501)
         self.assertEqual(self.call("GET", "/nope")[0], 404)
         self.assertEqual(self.call("POST", "/services", key=KEY)[0], 404)
 
@@ -134,6 +140,40 @@ class ApiTest(unittest.TestCase):
             status, body = self.call("GET", "/services")
         self.assertEqual(status, 500)
         self.assertNotIn("secret", json.dumps(body))
+
+
+class HandlerConfigurationTest(unittest.TestCase):
+    def test_aws_clients_have_bounded_timeouts_and_no_retries(self):
+        config = _aws_client_config("dynamodb")
+        self.assertEqual((config.connect_timeout, config.read_timeout), (2, 5))
+        self.assertEqual(config.retries["total_max_attempts"], 1)
+
+        lambda_config = _aws_client_config("lambda")
+        self.assertEqual((lambda_config.connect_timeout, lambda_config.read_timeout), (2, 10))
+        self.assertEqual(lambda_config.retries["total_max_attempts"], 1)
+
+    def test_bedrock_client_has_a_bounded_timeout_and_no_retries(self):
+        config = _bedrock_client_config()
+        self.assertEqual((config.connect_timeout, config.read_timeout), (3, 8))
+        self.assertEqual(config.retries["total_max_attempts"], 1)
+
+    def test_shared_store_retries_but_quota_does_not(self):
+        store = _store_client_config()
+        self.assertEqual((store.connect_timeout, store.read_timeout), (2, 5))
+        self.assertEqual(store.retries["total_max_attempts"], 2)
+        self.assertEqual(store.retries["mode"], "standard")
+
+        quota = _quota_client_config()
+        self.assertEqual((quota.connect_timeout, quota.read_timeout), (2, 5))
+        self.assertEqual(quota.retries["total_max_attempts"], 1)
+
+    def test_respond_passes_lambda_function_arn_to_app(self):
+        context = type("Context", (), {"invoked_function_arn": "arn:aws:lambda:us-east-2:111122223333:function:api"})()
+        app = mock.Mock()
+        app.handle.return_value = (200, {"ok": True})
+        event = {"requestContext": {"http": {"method": "GET"}}, "rawPath": "/services", "headers": {}}
+        respond(app, event, context)
+        self.assertEqual(app.handle.call_args.args[-1], context.invoked_function_arn)
 
 
 class DynamoStoreTest(unittest.TestCase):

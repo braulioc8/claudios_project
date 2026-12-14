@@ -1,0 +1,1 @@
+Agrega el guion del video de la entrega (`docs/demo/guion-del-video.md`): diez pasos que suman 4:40, con lo que se ve y se dice en cada uno, el estado real de cada cosa hoy, un plan B por paso y qué tapar al grabar.
