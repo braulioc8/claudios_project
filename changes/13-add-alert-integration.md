@@ -1,0 +1,1 @@
+Las lecturas anónimas de la demo se limitan a la conexión AWS configurada; las referencias métricas sensibles y alertas de otras cuentas se filtran, y los filtros inválidos de logs se rechazan. El simulador y el runtime de alertas conservan el alcance por conexión.

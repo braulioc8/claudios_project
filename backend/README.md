@@ -17,6 +17,11 @@ permite, `costs(connection, from, to)` y `logs(connection, ...)`, todos con resu
 Las pruebas viven junto a cada carpeta (`tests/`) y no usan cuentas reales: las respuestas de los proveedores se
 simulan. El primer issue de cada carpeta agrega aquí cómo instalar y probar.
 
+Las lecturas anónimas exponen únicamente la conexión AWS configurada con `PublicAwsConnectionId`. Si el parámetro queda
+vacío, no muestran conexiones reales. Pedir expresamente una conexión privada devuelve `401`. Las lecturas de Supabase y
+Firebase requieren la clave del equipo hasta que haya autenticación de usuario; el tablero público no adjunta esa clave
+a las consultas de lectura.
+
 ## Registros de AWS (#33)
 
 `backend.connectors.aws.logs.logs(connection, *, client_factory, service=None,
@@ -172,7 +177,9 @@ PYTHONPATH=. python -m unittest discover -s backend/connectors/aws/tests -v
 
 Sirve las rutas de `contract/openapi.yaml`:
 
-- **Sin cuentas conectadas,** todo sale de `contract/fixtures/` (sello `demo`).
+- **Sin cuentas conectadas,** las lecturas salen de `contract/fixtures/` (sello `demo`), salvo que se filtre `/logs` por
+  `service`: en producción ese filtro devuelve `401` si no hay una conexión AWS pública configurada, para no revelar si
+  hay proveedores privados conectados. En modo demo local (sin adaptador `Accounts`) se mantienen los fixtures.
 - **Con al menos una,** todo es real y los ejemplos desaparecen: nunca se mezclan. `accounts.py` reparte cada lectura
   entre `aws.py` y `oauth.py` (Supabase y Firebase), que llaman a los conectores.
 - **Si una cuenta falla,** `/services` y `/logs` muestran las demás y `GET /connections` la marca con `status: error` y

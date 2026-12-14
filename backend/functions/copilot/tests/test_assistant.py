@@ -63,7 +63,8 @@ class AssistantTest(unittest.TestCase):
 
     def ask(self, question="¿Hubo errores hoy?", accounts=None, key=None):
         assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", self.quota, elapsed=lambda: next(self.seconds))
-        return App(self.store, "key", accounts, copilot=assistant).handle(
+        return App(self.store, "key", accounts, copilot=assistant,
+                   public_aws_connection_id="aws-1" if accounts is not None else "").handle(
             "POST", "/copilot", {}, json.dumps({"question": question}), key)
 
     def found(self, turn=1):

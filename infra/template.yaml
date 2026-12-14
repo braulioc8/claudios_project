@@ -12,7 +12,7 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 20
-    Description: Shared key the team sends in x-claudios-key to change anything. Reading is public.
+    Description: Team key for writes and team-only provider reads. Anonymous reads expose only PublicAwsConnectionId.
   AlertEmail:
     Type: String
     NoEcho: true
@@ -22,6 +22,10 @@ Parameters:
     Type: String
     Default: ''
     Description: HTTPS address in S3 of connect-role.yaml. Without it, AWS accounts cannot be connected.
+  PublicAwsConnectionId:
+    Type: String
+    Default: ''
+    Description: Connection ID of the single AWS account visible to anonymous demo readers; leave empty to keep connected accounts private.
   DashboardUrl:
     Type: String
     Default: ''
@@ -106,6 +110,7 @@ Resources:
           ALERT_EMAIL: !Ref AlertEmail
           CACHE_TABLE_NAME: !Ref CacheTable
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
+          PUBLIC_AWS_CONNECTION_ID: !Ref PublicAwsConnectionId
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
           DASHBOARD_URL: !Ref DashboardUrl
           SUPABASE_CLIENT_ID: !Ref SupabaseClientId

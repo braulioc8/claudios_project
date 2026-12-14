@@ -118,3 +118,9 @@ def cost_range(start: Any, end: Any) -> tuple[date, date]:
 def is_current_month(first: date, last: date, today: date) -> bool:
     """The month up to today, allowing for a browser whose date is one day away from UTC."""
     return first == last.replace(day=1) and abs(last - today) <= timedelta(days=1)
+
+
+def log_level(value: Any) -> str | None:
+    """Validate the optional log-level query parameter before selecting a data source."""
+    _need(value is None or value in ("error", "warn", "info"), "El nivel de registro no es válido.")
+    return value

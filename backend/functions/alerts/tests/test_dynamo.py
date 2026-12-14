@@ -65,6 +65,12 @@ class DynamoInfrastructureTests(unittest.TestCase):
         ])
         self.assertEqual(index["Projection"], {"ProjectionType": "INCLUDE", "NonKeyAttributes": ["payload"]})
 
+    def test_public_aws_connection_allowlist_is_wired_to_api_lambda(self):
+        parameters = self.template["Parameters"]
+        self.assertEqual(parameters["PublicAwsConnectionId"]["Default"], "")
+        environment = self.resources["ApiFunction"]["Properties"]["Environment"]["Variables"]
+        self.assertEqual(environment["PUBLIC_AWS_CONNECTION_ID"], {"!Ref": "PublicAwsConnectionId"})
+
     def test_api_role_has_exact_gsi_query_permission_and_scoped_assume_role(self):
         statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
         index_query = [statement for statement in statements
@@ -205,8 +211,9 @@ class DynamoAlertStoreTests(unittest.TestCase):
     def setUp(self):
         self.client = Mock()
         self.store = DynamoAlertStore(self.client, "app")
-        raw = json.dumps(RULE, separators=(",", ":"))
-        self.rule = RuleSnapshot(RULE, hashlib.sha256(raw.encode()).hexdigest(), "team", raw)
+        rule = {**RULE, "target": {"kind": "metric", "ref": {"connectionId": "aws-1"}}}
+        raw = json.dumps(rule, separators=(",", ":"))
+        self.rule = RuleSnapshot(rule, hashlib.sha256(raw.encode()).hexdigest(), "team", raw)
 
     def test_read_state_is_consistent_and_returns_revision_fields(self):
         self.client.get_item.return_value = {"Item": {
@@ -228,14 +235,31 @@ class DynamoAlertStoreTests(unittest.TestCase):
         self.assertEqual(writes[0]["ConditionCheck"]["ConditionExpression"], "#payload = :expected")
         self.assertEqual(writes[1]["Put"]["ConditionExpression"], "attribute_not_exists(#revision)")
         self.assertEqual(writes[2]["Put"]["Item"]["sk"]["S"], f"alert-event#{AT}#{EVENT['id']}")
-        self.assertEqual(json.loads(writes[2]["Put"]["Item"]["payload"]["S"])["notificationStatus"], "pending")
+        persisted_event = json.loads(writes[2]["Put"]["Item"]["payload"]["S"])
+        self.assertEqual(persisted_event["notificationStatus"], "pending")
+        self.assertEqual(persisted_event["_visibilityConnectionId"], "aws-1")
         outbox = writes[3]["Put"]["Item"]
         self.assertEqual(outbox["status"]["S"], "pending")
         self.assertEqual(outbox["outboxPartition"]["S"], "ws#team#pending")
         expected_due = int(datetime.fromisoformat(AT.replace("Z", "+00:00")).timestamp())
         self.assertEqual(outbox["outboxDueAt"]["N"], str(expected_due))
-        self.assertEqual(json.loads(outbox["payload"]["S"])["notify"], RULE["notify"])
+        outbox_payload = json.loads(outbox["payload"]["S"])
+        self.assertEqual(outbox_payload["notify"], RULE["notify"])
+        self.assertEqual(outbox_payload["event"]["_visibilityConnectionId"], "aws-1")
         self.assertEqual(len(call["ClientRequestToken"]), 36)
+
+    def test_cost_transition_scopes_event_and_outbox_to_its_connection(self):
+        rule = {**RULE, "target": {"kind": "cost", "scope": "month-to-date", "connectionId": "aws-1"}}
+        raw = json.dumps(rule, separators=(",", ":"))
+        snapshot = RuleSnapshot(rule, hashlib.sha256(raw.encode()).hexdigest(), "team", raw)
+        self.store.commit_evaluation(rule=snapshot, origin="real",
+                                     expected_state=StateSnapshot(None, None, None, None),
+                                     assessment={"status": "firing"}, evaluated_at=AT, events=[EVENT])
+        writes = self.client.transact_write_items.call_args.kwargs["TransactItems"]
+        persisted = json.loads(writes[2]["Put"]["Item"]["payload"]["S"])
+        outbox = json.loads(writes[3]["Put"]["Item"]["payload"]["S"])
+        self.assertEqual(persisted["_visibilityConnectionId"], "aws-1")
+        self.assertEqual(outbox["event"]["_visibilityConnectionId"], "aws-1")
 
     def test_rule_and_state_conditions_are_required(self):
         snapshot = RuleSnapshot(RULE, "v1", "team")

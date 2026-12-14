@@ -112,7 +112,8 @@ def _app(base_url: str) -> App:
         copilot = None
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
                Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""),
-               alert_email=os.environ.get("ALERT_EMAIL", ""), copilot=copilot, simulator=simulator)
+               alert_email=os.environ.get("ALERT_EMAIL", ""), copilot=copilot, simulator=simulator,
+               public_aws_connection_id=os.environ.get("PUBLIC_AWS_CONNECTION_ID", ""))
 
 
 def respond(app: App, event: dict[str, Any], context: Any | None = None) -> dict[str, Any]:

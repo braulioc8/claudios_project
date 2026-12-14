@@ -163,17 +163,27 @@ class DynamoAlertStore:
                 raise ValueError("invalid alert recipients")
             event_sk = f"alert-event#{event_at}#{event_id}"
             outbox_sk = f"alert-outbox#{event_at}#{event_id}"
+            target = rule.rule.get("target")
+            target = target if isinstance(target, Mapping) else {}
+            if target.get("kind") == "metric":
+                metric_ref = target.get("ref")
+                visibility_connection_id = metric_ref.get("connectionId") if isinstance(metric_ref, Mapping) else None
+            elif target.get("kind") == "cost":
+                visibility_connection_id = target.get("connectionId")
+            else:
+                visibility_connection_id = None
+            persisted_event = {**dict(event), "_visibilityConnectionId": visibility_connection_id}
             transactions.extend([
                 {"Put": {
                     "TableName": self._table,
                     "Item": {**self._key(rule.scope, event_sk),
-                             "payload": {"S": _json({**dict(event), "notificationStatus": "pending"})}},
+                             "payload": {"S": _json({**persisted_event, "notificationStatus": "pending"})}},
                     "ConditionExpression": "attribute_not_exists(pk)",
                 }},
                 {"Put": {
                     "TableName": self._table,
                     "Item": {**self._key(rule.scope, outbox_sk),
-                             "payload": {"S": _json({"event": dict(event), "notify": recipients,
+                             "payload": {"S": _json({"event": persisted_event, "notify": recipients,
                                                      "origin": origin, "ruleName": rule.rule.get("name", "")})},
                              "status": {"S": "pending"}, "attempts": {"N": "0"},
                              "nextAttemptAt": {"N": str(now_epoch)},
