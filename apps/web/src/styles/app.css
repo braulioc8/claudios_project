@@ -102,6 +102,9 @@ input::placeholder { color: var(--muted); }
 .field-error { color: var(--danger); display: flex; gap: 8px; align-items: center; }
 .field-ok { color: var(--ok); display: flex; gap: 8px; align-items: center; }
 .connect { gap: 20px; }
+.connect-wide { grid-column: 1 / -1; }
+.steps { padding-left: 20px; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .label { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
 .checks { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .checks li { display: flex; gap: 8px; align-items: flex-start; }

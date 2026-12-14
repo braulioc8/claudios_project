@@ -1,0 +1,1 @@
+En «Conectar cuentas» se puede conectar una cuenta de AWS sin llaves: abrir el enlace que crea un rol de solo lectura, pegar su identificador y ver la cuenta conectada; y hay un campo para escribir la clave del equipo que la API pide en todo lo que cambia algo, que se guarda solo en la pestaña. Sin API configurada, el flujo es de ejemplo y no se guarda nada.
