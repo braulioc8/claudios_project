@@ -50,6 +50,18 @@ const demoAlert = (scenario: Scenario, at: string): AlertEvent => ({
   ...DEMO_ALERT_TEXT[scenario],
 })
 
+/**
+ * What `POST /simulate` must answer once the incident is under way (`SimulationStarted` in the contract): the scenario
+ * we asked for and when it started. Anything else is not a started incident, and the board must not wait for an alert.
+ */
+export function parseSimulationStarted(raw: unknown, requested: Scenario): SimulationStarted {
+  const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<SimulationStarted>
+  if (body.scenario !== requested || typeof body.startedAt !== 'string' || Number.isNaN(Date.parse(body.startedAt))) {
+    throw new ApiError(502, 'bad_response', 'La API respondió, pero no confirmó que el incidente empezara. No esperes una alerta: avisa a quien mantiene la API.')
+  }
+  return { scenario: body.scenario, startedAt: body.startedAt }
+}
+
 const sameRef = (a: { connectionId: string; service: string; metric: string }, b: typeof a) =>
   a.connectionId === b.connectionId && a.service === b.service && a.metric === b.metric
 
@@ -148,7 +160,8 @@ export function createApi(
     startConnection: (p) => call(`/connections/${p}/start`, { method: 'POST' }),
     registerAwsConnection: (request) => call('/connections/aws', post(request)),
     copilot: (question) => call('/copilot', post({ question })),
-    simulate: (scenario) => call('/simulate', post({ scenario })),
+    // Only the scenario goes out: which function the incident hits is decided by the API, never by the board.
+    simulate: async (scenario) => parseSimulationStarted(await call('/simulate', post({ scenario })), scenario),
   }
 }
 

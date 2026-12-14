@@ -165,3 +165,52 @@ describe('writes and the team key', () => {
   })
 })
 
+describe('POST /simulate', () => {
+  const started = { scenario: 'lambda-errors', startedAt: '2026-12-13T18:00:00Z' }
+  const answer = (body: unknown, status: number) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }))
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls[0][1] as { headers: Record<string, string>; body: string }
+
+  it('sends the team key in x-claudios-key and only the scenario in the body, never a function name', async () => {
+    const fetchMock = answer(started, 202)
+    await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors')
+    expect(sent(fetchMock).headers['x-claudios-key']).toBe(TEAM_KEY)
+    expect(JSON.parse(sent(fetchMock).body)).toEqual({ scenario: 'lambda-errors' })
+    expect(fetchMock.mock.calls[0][0]).not.toContain(TEAM_KEY)
+  })
+  it('without a key nothing is sent, and the error says where to type it', async () => {
+    const fetchMock = answer(started, 202)
+    const err = await createApi('https://api.example.test', fetchMock, () => '').simulate('lambda-errors').catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 401, code: 'team_key_missing' })
+    expect(err.message).toContain('Conectar cuentas')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('a wrong key (401 from the API) says the key is wrong and never repeats it', async () => {
+    const fetchMock = answer({ code: 'unauthorized', message: 'Esta acción necesita la clave del equipo.' }, 401)
+    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
+    expect(err).toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(err.message).toContain('no es correcta')
+    expect(err.message).not.toContain(TEAM_KEY)
+  })
+  it('returns what the contract promises for the 202 and nothing else', async () => {
+    const extra = answer({ ...started, executionArn: 'no-es-parte-del-contrato' }, 202)
+    expect(await createApi('https://api.example.test', extra, () => TEAM_KEY).simulate('lambda-errors')).toEqual(started)
+  })
+  it.each([
+    ['an empty answer', undefined],
+    ['an answer of another shape', { ok: true }],
+    ['another scenario than the one asked for', { scenario: 'cost-spike', startedAt: started.startedAt }],
+    ['no start time', { scenario: 'lambda-errors' }],
+    ['a start time that is not a date', { scenario: 'lambda-errors', startedAt: 'ayer' }],
+  ])('%s is an error, not a started incident', async (_name, body) => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status: body === undefined ? 204 : 200 }))
+    const err = await createApi('https://api.example.test', fetchMock, () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ code: 'bad_response' })
+  })
+  it.each([[400, 'invalid_request'], [429, 'cooldown'], [501, 'not_implemented']])('a refusal (%i) keeps the API message', async (status, code) => {
+    const body = { code, message: `Mensaje de la API para ${status}.` }
+    const err = await createApi('https://api.example.test', answer(body, status), () => TEAM_KEY).simulate('lambda-errors').catch((e) => e)
+    expect(err).toMatchObject({ status, code, message: body.message })
+  })
+})
