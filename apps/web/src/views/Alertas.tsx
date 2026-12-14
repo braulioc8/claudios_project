@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import type { AlertRule, Service } from '../api/types'
 import { useData } from '../lib/useData'
-import { belongsTo, pickMetrics } from '../lib/metrics'
+import { belongsTo, metricTitles, pickMetrics } from '../lib/metrics'
 import { relativeTime } from '../lib/format'
 import { Async, Empty } from '../ui/State'
 import { PageHead } from '../ui/PageHead'
@@ -93,6 +93,7 @@ function RuleForm({ services, onCreated }: { services: Service[]; onCreated: (r:
   // After the service changes, `metrics.data` still holds the previous service's list until the new one arrives.
   // Only trust metrics that belong to the selected service, so a rule never points at another service's metric.
   const options = service ? (metrics.data ?? []).filter((m) => belongsTo(service, m)) : []
+  const optionTitles = metricTitles(options)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -139,7 +140,7 @@ function RuleForm({ services, onCreated }: { services: Service[]; onCreated: (r:
       {service && (
         <label>Métrica
           <select value={metricIdx} onChange={(e) => setMetricIdx(Number(e.target.value))} disabled={options.length === 0}>
-            {options.map((m, i) => <option key={`${m.label}-${m.ref.stat}-${i}`} value={i}>{m.label}</option>)}
+            {options.map((m, i) => <option key={`${m.label}-${m.ref.stat}-${i}`} value={i}>{optionTitles[i]}</option>)}
           </select>
           {metrics.data && !metrics.loading && options.length === 0 && <span className="muted small">Este servicio aún no expone métricas.</span>}
         </label>
