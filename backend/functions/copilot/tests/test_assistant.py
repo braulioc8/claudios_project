@@ -58,11 +58,11 @@ class AssistantTest(unittest.TestCase):
             self.stub.add_response("converse", {
                 "output": {"message": {"role": "assistant", "content": content}}, "stopReason": reason,
                 "usage": {"inputTokens": 1000, "outputTokens": 100, "totalTokens": 1100}, "metrics": {"latencyMs": 1}},
-                {"modelId": "amazon.nova-lite-v1:0", "messages": ANY, "system": ANY, "inferenceConfig": ANY,
+                {"modelId": "us.amazon.nova-lite-v1:0", "messages": ANY, "system": ANY, "inferenceConfig": ANY,
                  "toolConfig": ANY})
 
     def ask(self, question="¿Hubo errores hoy?", accounts=None, key=None):
-        assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", self.quota, elapsed=lambda: next(self.seconds))
+        assistant = Assistant(self.bedrock, "us.amazon.nova-lite-v1:0", self.quota, elapsed=lambda: next(self.seconds))
         return App(self.store, "key", accounts, copilot=assistant,
                    public_aws_connection_id="aws-1" if accounts is not None else "").handle(
             "POST", "/copilot", {}, json.dumps({"question": question}), key)
@@ -160,7 +160,7 @@ class AssistantTest(unittest.TestCase):
             def take(self):
                 raise RuntimeError("private storage detail")
 
-        assistant = Assistant(self.bedrock, "amazon.nova-lite-v1:0", BrokenQuota())
+        assistant = Assistant(self.bedrock, "us.amazon.nova-lite-v1:0", BrokenQuota())
         status, body = App(self.store, "key", copilot=assistant).handle(
             "POST", "/copilot", {}, '{"question":"¿Qué pasó?"}', None)
         self.assertEqual((status, body["code"]), (503, "temporarily_unavailable"))

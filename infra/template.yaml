@@ -120,7 +120,7 @@ Resources:
           FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
           FIREBASE_PROJECT: !Ref FirebaseProject
           PROBE_FUNCTION_ARN: !GetAtt ChaosProbeFunction.Arn
-          COPILOT_MODEL: amazon.nova-lite-v1:0
+          COPILOT_MODEL: us.amazon.nova-lite-v1:0   # US inference profile
           COPILOT_DAILY_QUESTIONS: !Ref CopilotDailyQuestions
       Policies:
         - Version: '2012-10-17'
@@ -182,9 +182,13 @@ Resources:
               Condition:
                 ArnEquals:
                   lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
-            - Effect: Allow   # the assistant: only this model, in this region
+            - Effect: Allow   # the assistant: only this model, through its US profile, which picks one of these regions
               Action: bedrock:InvokeModel
-              Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
+              Resource:
+                - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.amazon.nova-lite-v1:0
+                - arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0
+                - arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-lite-v1:0
+                - arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-lite-v1:0
               Condition:
                 ArnEquals:
                   lambda:SourceFunctionArn: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'

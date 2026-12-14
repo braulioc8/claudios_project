@@ -19,7 +19,7 @@ log.setLevel(logging.INFO)   # Lambda drops INFO by default, and the cost of eac
 
 MAX_QUESTION, MAX_ROUNDS, MAX_LOOKUPS, MAX_TOKENS, MAX_RESULT = 1000, 5, 4, 600, 12000   # lookups per question
 SECONDS = 16   # budget for model and tools; the API Lambda timeout is 29 s
-USD_PER_MILLION = {"amazon.nova-lite-v1:0": (0.06, 0.24)}   # input, output; us-east-2, 2026-12-11
+USD_PER_MILLION = {"us.amazon.nova-lite-v1:0": (0.06, 0.24)}   # input, output; us-east-2, 2026-12-11
 
 PROMPT = """Eres el copiloto de Claudios, un tablero que muestra los servicios de AWS, Supabase y Firebase de una persona.
 Respondes en español claro, para alguien que no conoce la nube.
