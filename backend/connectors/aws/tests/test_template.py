@@ -29,7 +29,11 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(set(actions), set(_READ_ACTIONS))
         self.assertEqual(set(policy["Statement"][1]["NotAction"]), set(actions))
         self.assertEqual(policy["Statement"][1]["Effect"], "Deny")
-        self.assertNotIn("logs:StopQuery", actions)
+        for unused_action in (
+            "cloudwatch:DescribeAlarmsForMetric", "logs:StartQuery", "logs:GetQueryResults",
+            "ce:GetCostForecast", "iam:ListAccountAliases",
+        ):
+            self.assertNotIn(unused_action, actions)
         self.assertLessEqual(len(_SESSION_POLICY), 2048)
 
 
