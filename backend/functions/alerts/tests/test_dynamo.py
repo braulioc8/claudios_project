@@ -136,9 +136,13 @@ class DynamoInfrastructureTests(unittest.TestCase):
 
         sns = next(item for item in statements if "sns:Publish" in item.get("Action", []))
         self.assertEqual(sns["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})
-        dlq = next(item for item in statements if item.get("Resource") == {"!GetAtt": "AlertEvaluationDeadLetterQueue.Arn"})
+        conditional_dlq_permission = next(item for item in statements if "!If" in item)
+        condition, dlq, omitted = conditional_dlq_permission["!If"]
+        self.assertEqual(condition, "EnableAlertEvaluationSchedule")
         self.assertEqual(dlq["Action"], "sqs:SendMessage")
-        self.assertNotIn("Condition", dlq)
+        self.assertEqual(dlq["Resource"], {"!GetAtt": "AlertEvaluationDeadLetterQueue.Arn"})
+        self.assertEqual(dlq["Condition"], {"ArnEquals": {"lambda:SourceFunctionArn": evaluator_arn}})
+        self.assertEqual(omitted, {"!Ref": "AWS::NoValue"})
 
     def test_dynamodb_transactions_use_item_level_iam_actions(self):
         statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
@@ -170,13 +174,14 @@ class DynamoInfrastructureTests(unittest.TestCase):
         self.assertEqual(event_config["MaximumRetryAttempts"], 2)
         self.assertEqual(event_config["DestinationConfig"]["OnFailure"]["Destination"],
                          {"!GetAtt": "AlertEvaluationDeadLetterQueue.Arn"})
-        self.assertEqual(self.resources["AlertEvaluationDeadLetterQueue"]["Type"], "AWS::SQS::Queue")
+        dead_letter_queue = self.resources["AlertEvaluationDeadLetterQueue"]
+        self.assertEqual(dead_letter_queue["Type"], "AWS::SQS::Queue")
+        self.assertEqual(dead_letter_queue["Condition"], "EnableAlertEvaluationSchedule")
         statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]
         dead_letter_permissions = [statement for statement in statements
-                                   if "sqs:SendMessage" in statement.get("Action", [])]
+                                   if "!If" in statement and "sqs:SendMessage" in statement["!If"][1].get("Action", [])]
         self.assertEqual(len(dead_letter_permissions), 1)
-        self.assertEqual(dead_letter_permissions[0]["Resource"],
-                         {"!GetAtt": "AlertEvaluationDeadLetterQueue.Arn"})
+        self.assertEqual(dead_letter_permissions[0]["!If"][0], "EnableAlertEvaluationSchedule")
         alarm = self.resources["AlertEvaluationErrorAlarm"]["Properties"]
         self.assertEqual(alarm["AlarmActions"], [{"!Ref": "AlertTopic"}])
         self.assertEqual(alarm["Dimensions"][0]["Value"], {"!Ref": "AlertEvaluationFunction"})

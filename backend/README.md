@@ -161,7 +161,10 @@ fixtures en `GET /alerts`; cuando hay cuentas conectadas no se mezclan ejemplos.
 El evaluador comparte el rol IAM de la API porque los roles conectados confían en ese principal; la
 política concede las acciones DynamoDB de las transacciones y publica/lista suscripciones solo en el
 tema SNS de la pila. Activa el schedule únicamente después de validar una cuenta conectada y confirmar
-la suscripción de correo. Esta integración no ha sido desplegada ni probada en una pila real.
+la suscripción de correo. La integración se desplegó y probó en la pila de demo AWS el 14 de diciembre
+de 2026: una simulación produjo una transición `firing` y otra `resolved`, y SNS envió ambos avisos.
+El usuario confirmó la recepción de los dos correos. Esta comprobación cubre AWS; Supabase y Firebase
+requieren configurar y autorizar sus proyectos antes de validar sus conectores en una pila real.
 ## Costos AWS (Cost Explorer + caché TTL)
 
 `connectors/aws/costs.py` consulta Cost Explorer en `us-east-1` (`GetCostAndUsage` agrupado por `SERVICE`, convirtiendo `to_date` al `End` exclusivo del día siguiente), normaliza aliases con `backend/catalog/` cuando está disponible y cachea los `CostItem[]` mediante `DynamoDBCostCache` (con TTL) o `InMemoryCostCache` en local.
