@@ -313,7 +313,7 @@ components:
           required: [kind, scope]
           properties:
             kind: { const: cost }
-            scope: { type: string, enum: [month-to-date, forecast-month] }
+            scope: { type: string, enum: [month-to-date] }
             connectionId: { type: string, description: Omit for the whole workspace }
     AlertRule:
       type: object

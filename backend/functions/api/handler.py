@@ -9,10 +9,12 @@ import os
 from typing import Any, Mapping
 from urllib.parse import unquote
 
+from botocore.config import Config
 from backend.connectors import firebase, supabase
 from backend.connectors.aws.auth import AwsConnectConfig
 from backend.connectors.aws.costs import DynamoDBCostCache
 from backend.functions.chaos.simulator import DynamoSimulationCooldown, start_simulation
+from backend.functions.copilot.assistant import Assistant, DailyQuota
 
 from .accounts import Accounts
 from .app import App
@@ -26,32 +28,46 @@ log = logging.getLogger(__name__)
 
 def _lambda_invoke_config(scenario: str):
     """Bound probe calls to the API budget and never retry an ambiguous invoke."""
-    from botocore.config import Config
-
     read_timeout = 8 if scenario == "lambda-latency" else 2.25
     return Config(connect_timeout=1, read_timeout=read_timeout, retries={"total_max_attempts": 1})
 
 
 def _simulation_dynamo_config():
     """Keep the cooldown claim inside the public API's response budget."""
-    from botocore.config import Config
-
     return Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1})
+
+
+def _aws_client_config(service: str = "default") -> Config:
+    """Bound provider calls; Lambda.Invoke may take five seconds plus runtime overhead."""
+    read_timeout = 10 if service == "lambda" else 5
+    return Config(connect_timeout=2, read_timeout=read_timeout, retries={"total_max_attempts": 1})
+
+
+def _bedrock_client_config() -> Config:
+    return Config(connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 1})
+
+
+def _store_client_config() -> Config:
+    """Allow one retry for normal DynamoDB reads/writes after transient failures."""
+    return Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 2, "mode": "standard"})
+
+
+def _quota_client_config() -> Config:
+    """Keep quota increments single-attempt so retries cannot consume twice."""
+    return Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 1})
 
 
 @functools.cache
 def _app(base_url: str) -> App:
     import boto3
-    from botocore.config import Config
 
     table, workspace = os.environ["TABLE_NAME"], os.environ["WORKSPACE"]
-    dynamo = boto3.client("dynamodb")
-    config = Config(connect_timeout=3, read_timeout=10, retries={"total_max_attempts": 2})
+    dynamo = boto3.client("dynamodb", config=_store_client_config())
 
     def client(service: str, region: str | None = None, credentials: Mapping[str, Any] | None = None) -> Any:
         keys = {"aws_access_key_id": credentials["AccessKeyId"], "aws_secret_access_key": credentials["SecretAccessKey"],
                 "aws_session_token": credentials["SessionToken"]} if credentials else {}
-        return boto3.client(service, region_name=region, config=config, **keys)
+        return boto3.client(service, region_name=region, config=_aws_client_config(service), **keys)
 
     template = os.environ.get("CONNECT_TEMPLATE_URL")
     cache, connections = os.environ["CACHE_TABLE_NAME"], DynamoConnectionStore(dynamo, table)
@@ -86,8 +102,17 @@ def _app(base_url: str) -> App:
             )
 
         simulator = simulate
+    # One attempt and a short wait: the person is waiting, and API Gateway gives up at 30 s.
+    questions = int(os.environ["COPILOT_DAILY_QUESTIONS"])
+    if questions:
+        bedrock = boto3.client("bedrock-runtime", config=_bedrock_client_config())
+        quota_dynamo = boto3.client("dynamodb", config=_quota_client_config())
+        copilot = Assistant(bedrock, os.environ["COPILOT_MODEL"], DailyQuota(quota_dynamo, cache, questions))
+    else:
+        copilot = None
     return App(DynamoStore(dynamo, table, workspace), os.environ["WRITE_KEY"],
-               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""), simulator)
+               Accounts(workspace, connections, providers), os.environ.get("DASHBOARD_URL", ""),
+               copilot=copilot, simulator=simulator)
 
 
 def respond(app: App, event: dict[str, Any], context: Any | None = None) -> dict[str, Any]:
