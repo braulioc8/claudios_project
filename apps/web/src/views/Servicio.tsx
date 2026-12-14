@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Dashboard, MetricDescriptor, Series } from '../api/types'
 import { useData } from '../lib/useData'
-import { pickMetrics, refKey, seriesFor } from '../lib/metrics'
+import { metricTitles, pickMetrics, refKey, seriesFor } from '../lib/metrics'
 import { relativeTime, usd } from '../lib/format'
 import { isPinned } from '../lib/pins'
 import { usePins } from '../lib/usePins'
@@ -55,18 +55,20 @@ export function Servicio() {
 
 function MetricCards({ serviceName, metrics, series, dashboard }: { serviceName: string; metrics: MetricDescriptor[]; series: Series[]; dashboard: Dashboard | undefined }) {
   const pins = usePins(dashboard)
+  const titles = metricTitles(metrics)
   return (
     <>
       {pins.error && <p className="field-error" role="alert"><Icon name="alert-triangle" size={14} /> {pins.error}</p>}
       {pins.notice && <p className="muted small" role="status"><Icon name="info-circle" size={14} /> {pins.notice}</p>}
       {!pins.dashboard && <p className="muted small">No pudimos leer tu tablero, así que por ahora no se pueden fijar métricas. Vuelve a abrir la página para reintentar.</p>}
       <div className="metrics">
-        {metrics.map((m) => {
+        {metrics.map((m, i) => {
           const s = seriesFor(series, m.ref)
+          const title = titles[i]
           const last = s?.points[s.points.length - 1]
           return (
-            <section className="card" key={refKey(m.ref)} aria-label={m.label}>
-              <div className="kpi-head"><h2>{m.label}</h2>{s && <Prov p={s.provenance} />}</div>
+            <section className="card" key={refKey(m.ref)} aria-label={title}>
+              <div className="kpi-head"><h2>{title}</h2>{s && <Prov p={s.provenance} />}</div>
               {m.description && <p className="muted small">{m.description}</p>}
               {last && <p className="kpi-value">{last.v} <span className="muted small">{m.unit}</span></p>}
               {s ? <LineChart series={s} /> : <Empty>Sin datos para esta métrica.</Empty>}
@@ -75,7 +77,7 @@ function MetricCards({ serviceName, metrics, series, dashboard }: { serviceName:
                 <PinButton
                   pinned={isPinned(pins.dashboard, m.ref)}
                   busy={pins.busy}
-                  onClick={() => pins.toggle({ ref: m.ref, title: `${serviceName} · ${m.label}` })}
+                  onClick={() => pins.toggle({ ref: m.ref, title: `${serviceName} · ${title}` })}
                 />
               )}
             </section>

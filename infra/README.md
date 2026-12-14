@@ -46,6 +46,7 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   tokens de conexión. Configura `SupabaseClientId` y `SupabaseClientSecretArn` juntos; la plantilla rechaza una
   configuración parcial. No pases el secreto como parámetro de CloudFormation ni como variable de entorno. En
   desarrollo local se puede usar `SUPABASE_CLIENT_SECRET` en un `.env` ignorado por Git.
+  El paso a paso de Google está en [«Configurar Firebase»](#configurar-firebase-paso-a-paso).
 - **Lecturas públicas:** cualquiera que tenga la URL puede consultar servicios, métricas, costos del mes y registros
   únicamente de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, las cuentas reales
   no se muestran a lectores anónimos. Pedir explícitamente otra conexión devuelve `401`. Supabase y Firebase solo se
@@ -65,6 +66,35 @@ podría detener una consulta en curso de la cuenta conectada. Esta diferencia re
 #28 requiere revisión con el responsable de Conexiones. La plantilla y la política de sesión no se
 han validado aún mediante despliegue real.
 
+## Configurar Firebase, paso a paso
+
+Hecho el 14-12-2026 en el proyecto de la demo (#71). Se hace con la cuenta de Google dueña del proyecto Firebase y sirve
+el plan gratuito (Spark). En la consola de Google Cloud, con ese proyecto elegido:
+
+1. **API:** en «APIs & Services», confirma que estén activas Firebase Management, Cloud Monitoring y Cloud Logging. En el
+   proyecto de la demo ya lo estaban.
+2. **Pantalla de consentimiento:** «Google Auth Platform» → «Get started». Audiencia «External»; la aplicación queda en
+   modo «Testing».
+3. **Usuario de prueba:** «Audience» → «Add users» → la cuenta que va a autorizar. Comprueba que aparezca en la lista:
+   el primer clic en «Save» puede no guardar.
+4. **Permisos:** «Data Access» → «Add or remove scopes» → pega estos tres en «Manually add scopes», pulsa «Add to table»,
+   «Update» y después «Save»:
+   `https://www.googleapis.com/auth/firebase.readonly`, `https://www.googleapis.com/auth/monitoring.read` y
+   `https://www.googleapis.com/auth/logging.read`.
+5. **Cliente:** «Clients» → «Create client» → «Web application». En «Authorized redirect URIs» va exactamente
+   `<ApiUrl>/connections/firebase/callback`, sin barra final. «Authorized JavaScript origins» queda vacío. Google avisa
+   que un cambio puede tardar de cinco minutos a unas horas en aplicarse.
+6. **Secreto:** cópialo al crear el cliente, porque puede no volver a mostrarse, y pásalo por un canal privado a quien
+   despliega. Nunca va al repositorio, a un issue ni a una captura.
+7. **Despliegue:** actualiza la pila con `FirebaseClientId`, `FirebaseClientSecret`, `FirebaseProject` y `DashboardUrl`,
+   y conserva los valores de los demás parámetros.
+8. **Conexión:** en el tablero, «Conectar cuentas», escribe la clave del equipo, elige Firebase y acepta el permiso de
+   Google con el usuario de prueba.
+
+Para comprobarlo, con la clave del equipo: `GET /services` trae los servicios de Firebase, `POST /metrics/query` trae
+series y `GET /logs` trae registros. Un proyecto sin uso no tiene series: genera actividad antes (por ejemplo, documentos
+en una colección aparte de Firestore). En modo «Testing» la autorización caduca a los 7 días y hay que volver a conectar.
+
 ## Sin gastar dinero
 
 Despliega solo en una cuenta de AWS con el **plan Free**: según AWS no genera cobros mientras no se pase al plan Paid ni
@@ -75,7 +105,7 @@ debe decir `FREE`:
 aws freetier get-account-plan-state --region us-east-1
 ```
 
-- Si se acaban los créditos, AWS suspende la cuenta: conviene revisar el saldo antes de la demo.
+- Si los créditos se agotan o termina el plazo de seis meses, AWS cierra automáticamente la cuenta y revoca el acceso a recursos y datos. Conserva el contenido durante 90 días; dentro de ese plazo puedes actualizar a Paid para mantener el acceso. Revisa el saldo y la fecha de vencimiento antes de la demo.
 - No unas esa cuenta a AWS Organizations: la pasa sola al plan Paid.
 - En una cuenta Paid no todo es gratis: `GetMetricData` y la API de Cost Explorer (USD 0.01 por consulta) se cobran
   siempre.

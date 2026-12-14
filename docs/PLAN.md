@@ -9,8 +9,9 @@ Qué construimos, cómo y quién responde por cada parte. Las reglas de trabajo 
 viven en otra parte. Para saber cómo está tu proyecto saltas entre diez pantallas; si además usas Supabase o
 Firebase, entre tres proveedores. Te enteras de un error o de una factura alta cuando ya pasó.
 
-**La herramienta.** Conectas tus cuentas una vez y ves en un solo tablero **todo lo que usas**: cada servicio con su
-salud, sus métricas, sus registros y su costo. Fijas lo que te importa y defines alertas que te llegan por correo.
+**La herramienta.** Claudios reúne en un solo tablero la salud, las métricas y los registros que ofrece cada
+proveedor conectado. El costo real por servicio está disponible para AWS; Supabase y Firebase no entregan costos por
+servicio en estas integraciones. Las alertas se evalúan cada minuto y llegan por correo.
 
 **Por qué se puede ver "todo AWS".** Casi todos los servicios de AWS publican sus métricas en CloudWatch, cada uno en
 su espacio `AWS/<Servicio>`. Un solo conector **descubre qué servicios usa la cuenta** (`ListMetrics`) y trae
@@ -21,19 +22,23 @@ para los servicios más usados (Lambda, API Gateway, DynamoDB, S3, EC2, RDS, SQS
 con nombre claro y un umbral de alerta sugerido. El resto aparece con una vista genérica. Cualquier métrica se puede
 fijar en el tablero.
 
-**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** Porque el nuestro (1) se arma solo con lo que
-usas, (2) junta salud y costo de cada servicio, (3) junta varias cuentas y proveedores, y (4) explica en español
-claro qué pasa y qué revisar.
+**La pregunta del jurado: "¿por qué no un dashboard de CloudWatch?"** CloudWatch ya descubre los servicios que usas
+con paneles automáticos gratuitos y CloudWatch Omni integra cuentas y otras nubes; Datadog y Grafana también cubren
+Supabase e incluyen asistentes con IA (ver [`research/herramientas-existentes-y-diferencial.md`](research/herramientas-existentes-y-diferencial.md),
+#9). Lo que nuestro tablero aporta, sin afirmar exclusividad ni exigir armar cada panel a mano, es **una sola
+pantalla de solo lectura pensada para estudiantes y equipos pequeños**: reúne la salud de los tres proveedores (AWS,
+Supabase y Firebase) en un mismo lugar y, en AWS, también el costo por servicio con nombres simples en español,
+indica qué revisar ante fallos y marca en cada dato si es `real`, `estimated` o `demo`.
 
 ## 2. Arquitectura
 
 ```
 Navegador (React)  --> API Gateway --> Lambda "api" --> conectores --> AWS (rol de solo lectura en la cuenta del usuario)
   en Amplify Hosting                       |                      \-> Supabase (OAuth)   \-> Google/Firebase (OAuth)
-  con login de Cognito                     |-> DynamoDB (conexiones, reglas, alertas, tableros, caché con TTL)
+  con escritura protegida por x-claudios-key |-> DynamoDB (conexiones, reglas, tableros, alertas, caché)
                                            |-> Secrets Manager (tokens OAuth cifrados)
                                            \-> Bedrock (asistente que consulta nuestra propia API)
-EventBridge Scheduler (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo) + DynamoDB
+EventBridge (cada minuto) --> Lambda "alerts" --> evalúa reglas --> SNS (correo) + DynamoDB
 Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nuestra propia cuenta)
 ```
 
@@ -57,13 +62,14 @@ Botón "simular incidente" --> Lambda "chaos" (errores y latencia reales en nues
 - **Costos de AWS:** Cost Explorer agrupado por servicio. Cada consulta cuesta USD 0.01, así que se guarda en caché
   (DynamoDB con TTL). `GetMetricData` cuesta USD 0.01 por cada 1 000 métricas pedidas.
 - **Regiones:** las métricas son por región; cada conexión guarda sus regiones y el descubrimiento las recorre.
-- **Alertas:** reglas propias sobre cualquier métrica o sobre el gasto del mes, evaluadas cada minuto; correo por SNS
-  (cada destinatario confirma su suscripción). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
-- **Asistente de IA:** chat con Bedrock (Converse con herramientas) que consulta nuestra propia API: "¿por qué subió
-  mi factura?", "¿qué falló a las 3 pm?". Si el jurado valora el "toolkit de integración" del reto (probablemente
-  el Agent Toolkit for AWS / AWS MCP Server), se integra aquí; hay que confirmarlo en el Discord del evento.
-- **Login:** Cognito con los usuarios del equipo. Los visitantes ven el espacio de demo; conectar cuentas, crear
-  reglas y simular incidentes exige iniciar sesión.
+- **Alertas:** el evaluador periódico cada minuto, el simulador de incidentes y el envío de correo por SNS (`firing`
+  y `resolved`) ya están desplegados y probados en vivo en la pila demo (`#13`, `#66`), y el tablero ya tiene
+  el botón del simulador (`#58`). Falta probar una regla de gasto con datos reales (`#31`). También mostramos las alarmas que la cuenta ya tenga en CloudWatch.
+- **Asistente de IA:** Bedrock (Converse con herramientas sobre nuestra propia API, `#62`) y su pantalla en el tablero.
+  El 14-12 la API publicada respondió 502; el arreglo se sigue en `#15`. Si el jurado valora el "toolkit de
+  integración" del reto, se evaluará esa integración por separado.
+- **Acceso de escritura:** las lecturas del tablero son públicas; conectar cuentas, cambiar reglas o simular incidentes
+  exige la clave del equipo en el encabezado x-claudios-key. Los correos en notify se ocultan al público sin esa clave.
 
 **Tecnologías:** tablero en React + TypeScript (Vite); backend en Python 3.12 con boto3 en Lambda; infraestructura en
 AWS SAM; región `us-east-2`. Razones y alternativas en [`decisions/0004-tecnologias.md`](decisions/0004-tecnologias.md).
@@ -138,7 +144,7 @@ antes; todo lo demás arranca en paralelo contra las fixtures.
 | T13 | Conectar Supabase (OAuth, métricas y registros) | conexiones | supabase | 2 | T3, R6 | #14 |
 | T14 | Asistente con Bedrock | ia | aws | 2 | T10, R4 | #15 |
 | T15 | Registros de CloudWatch Logs, con datos sensibles ocultos | alertas | aws | 2 | T3 | #13 |
-| T16 | Login con Cognito y espacio de demo de solo lectura | plataforma | aws | 2 | T1 | #10 |
+| T16 | Escritura protegida con x-claudios-key en lugar de Cognito | plataforma | aws | 2 | T1 | #10, #51 |
 | T17 | Conectar Firebase (OAuth de Google, Cloud Monitoring y Cloud Logging) | conexiones | firebase | 2 | T3, R7 | #14 |
 | T18 | Fijar métricas en el tablero y vista de varias cuentas | tablero | — | 2 | T6 | #11 |
 | T19 | Costos de Firebase (estimados) | conexiones | firebase | 3 | T17 | #14 |
