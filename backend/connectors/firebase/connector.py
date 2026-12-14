@@ -17,7 +17,7 @@ CLOUD_LOGGING_ENTRIES_URL = "https://logging.googleapis.com/v2/entries:list"
 _SAFE_METRIC_RE = re.compile(r"^[a-zA-Z0-9_./-]+$")
 _SAFE_LABEL_KEY_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 _ALLOWED_STATS = frozenset(
-    {"Sum", "Average", "Minimum", "Maximum", "SampleCount", "p50", "p90", "p95", "p99"}
+    {"Sum", "Average", "Minimum", "Maximum", "SampleCount", "p50", "p95", "p99"}   # Cloud Monitoring has no p90
 )
 _ALIGNER_BY_STAT: dict[str, str] = {
     "Sum": "ALIGN_SUM",
@@ -38,7 +38,10 @@ _SERVICE_META: dict[str, tuple[str, str]] = {
 }
 
 _SERVICE_LOG_FILTERS: dict[str, str] = {
-    "firebase/firestore": 'resource.type="cloud_firestore_database"',
+    "firebase/firestore": (
+        '(protoPayload.serviceName="firestore.googleapis.com"'
+        ' OR resource.type=("firestore.googleapis.com/Database" OR "datastore_database"))'
+    ),
     "firebase/hosting": 'logName:"firebasehosting.googleapis.com"',
     "firebase/auth": 'logName:"identitytoolkit.googleapis.com"',
     "firebase/functions": 'resource.type=("cloud_function" OR "cloud_run_revision")',
@@ -50,6 +53,11 @@ _UNIT_MAP: dict[str, str] = {
     "ms": "Milliseconds",
     "s": "Seconds",
     "%": "Percent",
+}
+# Units the dashboard does not show, converted to one it does.
+_UNIT_SCALE: dict[str, tuple[str, float]] = {
+    "ns": ("Milliseconds", 1e-6),
+    "us": ("Milliseconds", 1e-3),
 }
 
 _CURATED_METRICS: dict[str, list[dict[str, Any]]] = {
@@ -93,27 +101,27 @@ _CURATED_METRICS: dict[str, list[dict[str, Any]]] = {
             "description": "Tráfico saliente servido desde Firebase Hosting.",
         },
         {
-            "metric": "firebasehosting.googleapis.com/network/request_count",
-            "stat": "Sum",
-            "label": "Peticiones HTTP (Hosting)",
-            "unit": "Count",
-            "description": "Solicitudes HTTP atendidas por Firebase Hosting.",
+            "metric": "firebasehosting.googleapis.com/storage/total_bytes",
+            "stat": "Maximum",
+            "label": "Espacio usado (Hosting)",
+            "unit": "Bytes",
+            "description": "Tamaño de los archivos guardados en Firebase Hosting.",
         },
     ],
     "firebase/auth": [
         {
-            "metric": "identitytoolkit.googleapis.com/authentication/active_users",
-            "stat": "Maximum",
-            "label": "Usuarios activos",
+            "metric": "identitytoolkit.googleapis.com/usage/daily_new_signin_count",
+            "stat": "Sum",
+            "label": "Usuarios activos nuevos del día",
             "unit": "Count",
-            "description": "Usuarios únicos autenticados con Firebase Auth.",
+            "description": "Usuarios que entraron por primera vez en el día con Firebase Auth.",
         },
         {
-            "metric": "identitytoolkit.googleapis.com/authentication/request_count",
+            "metric": "identitytoolkit.googleapis.com/usage/sent_sms_count",
             "stat": "Sum",
-            "label": "Solicitudes de autenticación",
+            "label": "SMS de verificación enviados",
             "unit": "Count",
-            "description": "Intentos de inicio de sesión o verificación de tokens.",
+            "description": "Códigos de verificación enviados por SMS con Firebase Auth.",
         },
     ],
     "firebase/functions": [
@@ -130,6 +138,7 @@ _CURATED_METRICS: dict[str, list[dict[str, Any]]] = {
             "stat": "p95",
             "label": "Duración p95 de funciones",
             "unit": "Milliseconds",
+            "sourceUnit": "ns",
             "description": "Latencia en el percentil 95 de Cloud Functions.",
             "suggestedAlert": {"op": "gt", "value": 2000, "windowMinutes": 5},
         },
@@ -283,11 +292,15 @@ def _map_project_health(state: Any) -> str:
     return "unknown"
 
 
-def _service_for_metric_type(metric_type: str) -> str | None:
-    for svc_key, (_, prefix) in _SERVICE_META.items():
-        if metric_type.startswith(prefix):
-            return svc_key
-    return None
+def _convert_unit(raw_unit: Any) -> tuple[str, float]:
+    """The unit the dashboard shows for a Cloud Monitoring unit, and what to multiply its values by."""
+    if not isinstance(raw_unit, str):
+        return "Count", 1.0
+    return _UNIT_SCALE.get(raw_unit, (_UNIT_MAP.get(raw_unit, "Count"), 1.0))
+
+
+def _curated(service_key: str, metric_type: str) -> dict[str, Any] | None:
+    return next((e for e in _CURATED_METRICS.get(service_key, []) if e["metric"] == metric_type), None)
 
 
 def _build_descriptor(
@@ -296,10 +309,7 @@ def _build_descriptor(
     metric_type: str,
     raw_descriptor: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    curated = next(
-        (entry for entry in _CURATED_METRICS.get(service_key, []) if entry["metric"] == metric_type),
-        None,
-    )
+    curated = _curated(service_key, metric_type)
     if curated is not None:
         descriptor: dict[str, Any] = {
             "ref": {
@@ -319,9 +329,11 @@ def _build_descriptor(
 
     raw = raw_descriptor or {}
     metric_kind = str(raw.get("metricKind") or "").upper()
-    default_stat = "Sum" if metric_kind in ("DELTA", "CUMULATIVE") else "Average"
-    raw_unit = raw.get("unit")
-    unit = _UNIT_MAP.get(raw_unit, "Count") if isinstance(raw_unit, str) else "Count"
+    if raw.get("valueType") == "DISTRIBUTION":
+        default_stat = "p95"   # a sum or a mean of a distribution is not a number in Cloud Monitoring
+    else:
+        default_stat = "Sum" if metric_kind in ("DELTA", "CUMULATIVE") else "Average"
+    unit, _ = _convert_unit(raw.get("unit"))
     display = raw.get("displayName")
     label = display if isinstance(display, str) and display else metric_type.rsplit("/", 1)[-1]
     out: dict[str, Any] = {
@@ -378,28 +390,17 @@ def discover(
 
     health = _map_project_health(matched_project.get("state"))
 
-    # Inspect Cloud Monitoring descriptors to detect active Firebase services.
+    # A service is in use when one of its metrics has recent data (about 25 hours). Without activeOnly, Google
+    # lists every metric it offers, used or not.
     found_services: set[str] = set()
     descriptors_url = f"{CLOUD_MONITORING_BASE}/projects/{project_id}/metricDescriptors"
-    desc_token: str | None = None
-    for _ in range(max_pages):
-        params = {"pageToken": desc_token} if desc_token else None
-        desc_payload = _api_request(http_client, "GET", descriptors_url, access_token, params=params)
-        raw_descs = desc_payload.get("metricDescriptors")
+    for svc_key, (_, metric_prefix) in _SERVICE_META.items():
+        params = {"filter": f'metric.type = starts_with("{metric_prefix}")', "activeOnly": "true"}
+        raw_descs = _api_request(http_client, "GET", descriptors_url, access_token, params=params).get("metricDescriptors")
         if raw_descs is not None and not isinstance(raw_descs, list):
             raise FirebaseApiError("malformed_payload", "Cloud Monitoring 'metricDescriptors' must be a list")
-        for item in raw_descs or []:
-            if not isinstance(item, Mapping):
-                continue
-            mtype = item.get("type")
-            if isinstance(mtype, str):
-                svc = _service_for_metric_type(mtype)
-                if svc is not None:
-                    found_services.add(svc)
-        next_desc = desc_payload.get("nextPageToken")
-        if not isinstance(next_desc, str) or not next_desc:
-            break
-        desc_token = next_desc
+        if any(isinstance(item, Mapping) and str(item.get("type")).startswith(metric_prefix) for item in raw_descs or []):
+            found_services.add(svc_key)
 
     services: list[dict[str, Any]] = []
     for svc_key, (display_name, _) in _SERVICE_META.items():
@@ -578,6 +579,7 @@ def query(
         ts_url = f"{CLOUD_MONITORING_BASE}/projects/{project_id}/timeSeries"
         aligner = _ALIGNER_BY_STAT.get(stat, "ALIGN_MEAN")
 
+        source_unit = (_curated(service_key, str(metric_name)) or {}).get("sourceUnit")
         buckets: dict[datetime, list[float]] = {}
         page_token: str | None = None
         for _ in range(max_pages):
@@ -598,6 +600,7 @@ def query(
             for ts_item in raw_series or []:
                 if not isinstance(ts_item, Mapping):
                     raise FirebaseApiError("malformed_payload", "Invalid timeSeries entry")
+                source_unit = ts_item.get("unit") or source_unit
                 raw_points = ts_item.get("points")
                 if raw_points is None:
                     continue
@@ -618,16 +621,18 @@ def query(
                 break
             page_token = next_tok
 
+        # SampleCount counts points, whatever unit they have.
+        unit, scale = _convert_unit(source_unit) if stat != "SampleCount" else ("Count", 1.0)
         # Cloud Monitoring returns points newest-first; sort chronologically ascending for the contract.
         ordered_points = [
-            {"t": _iso(ts_dt), "v": _aggregate_values(vals, stat)}
+            {"t": _iso(ts_dt), "v": _aggregate_values(vals, stat) * scale}
             for ts_dt, vals in sorted(buckets.items(), key=lambda pair: pair[0])
         ]
         descriptor = _build_descriptor(conn_id, service_key, str(metric_name))
         results.append({
             "ref": dict(ref),
             "label": descriptor["label"],
-            "unit": descriptor["unit"],
+            "unit": unit if source_unit or stat == "SampleCount" else descriptor["unit"],
             "periodSeconds": period_seconds,
             "points": ordered_points,
             "provenance": {"origin": "real", "fetchedAt": fetched_at},
@@ -649,8 +654,10 @@ def _log_level_from_entry(entry: Mapping[str, Any]) -> str:
 def _log_service_from_entry(entry: Mapping[str, Any], default_service: str | None) -> str:
     resource_type = str((entry.get("resource") or {}).get("type") or "")
     log_name = str(entry.get("logName") or "")
-    combined = f"{resource_type} {log_name}".lower()
-    if "firestore" in combined:
+    audit = entry.get("protoPayload")
+    audited = str(audit.get("serviceName") or "") if isinstance(audit, Mapping) else ""
+    combined = f"{resource_type} {log_name} {audited}".lower()
+    if "firestore" in combined or "datastore" in combined:
         return "firebase/firestore"
     if "hosting" in combined:
         return "firebase/hosting"
