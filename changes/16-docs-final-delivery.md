@@ -1,0 +1,1 @@
+El README queda listo para el jurado: estado real de la demo, enlace al video, diagrama de arquitectura, uso de cada servicio de AWS, cómo probarlo y el equipo completo. El resumen del reglamento se actualiza a la versión del 13 de diciembre.
