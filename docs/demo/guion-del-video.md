@@ -43,9 +43,9 @@ La pregunta del jurado, «¿por qué no un dashboard de CloudWatch?», se respon
 | # | Tiempo | Qué se ve | Qué se hace | Estado hoy (14-12 noche) | Plan B |
 |---|---|---|---|---|---|
 | 1 | 0:00–0:20 | La consola de AWS con muchas pestañas | Se recorre rápido de una a otra | No depende del producto | Un collage fijo de capturas |
-| 2 | 0:20–0:50 | El Panel de Claudios | Se muestra la pantalla completa y se responde «¿por qué no CloudWatch?» | En vivo con 12 servicios AWS reales (`origin: real`), reintentos 429 (#68), fallos parciales (#69) y etiquetas de salud/costo (#76) fusionados; falta redesplegar API + sincronizar Amplify (#50) | Modo demo con los sellos «Demo» visibles si cayera la API |
+| 2 | 0:20–0:50 | El Panel de Claudios | Se muestra la pantalla completa y se responde «¿por qué no CloudWatch?» | En vivo con los servicios AWS activos detectados (`origin: real`; el número cambia según la actividad reciente), reintentos 429 (#68), fallos parciales (#69) y etiquetas de salud/costo (#76) fusionados; falta redesplegar API + sincronizar Amplify (#50) | Modo demo con los sellos «Demo» visibles si cayera la API |
 | 3 | 0:50–1:30 | Conectar cuentas y el enlace de CloudFormation | Se muestra el mecanismo de rol sin llaves con la cuenta ya conectada y capturas con IDs tapados | `#20` cerrado, UI `#63` y recorte a 6 acciones `#65` fusionados; `AssumeRole` verificado en vivo en `claudios-demo` | Omitir la espera en vivo y usar la variante «cuenta ya conectada antes de grabar» |
-| 4 | 1:30–1:55 | El Panel con servicios, salud y costo | Se muestran los servicios reales detectados, su salud y costo del mes con sello `Real` | 12 servicios reales en vivo; Cost Explorer hoy devuelve `[]` en la cuenta demo (#31/#75, `#76` pendiente de redespliegue y caché 6h) | Texto neutro que funciona tanto con `$0` / `Sin dato` como con servicios en aviso/gasto |
+| 4 | 1:30–1:55 | El Panel con servicios, salud y costo | Se muestran los servicios reales detectados, su salud y costo del mes con sello `Real` | Servicios activos detectados en vivo; Cost Explorer hoy devuelve `[]` en la cuenta demo (#31/#75, `#76` pendiente de redespliegue y caché 6h) | Texto neutro que funciona tanto con `$0` / `Sin dato` como con servicios en aviso/gasto |
 | 5 | 1:55–2:25 | La página de un servicio (Lambda) | Se abren las gráficas por recurso y se fija una métrica en el Panel | `#59` (`#38`) y `#72` (etiquetas por recurso y métricas por turnos) fusionados; falta sincronizar Amplify | Mostrar solo las gráficas y alerta sugerida, sin fijar |
 | 6 | 2:25–2:45 | Supabase y Firebase junto a AWS | Se señalan los proveedores adicionales conectados | Firebase (#74, #80, #84) fusionado y #71 en prueba OAuth; Supabase en borrador #82 (#73). Ojo: sin `x-claudios-key` en la pestaña solo se ve la cuenta pública AWS | Omitir el paso (Versión B) y dejarlo fuera del video |
 | 7 | 2:45–3:20 | Límites y alertas | Se pulsa «Simular incidente» (`lambda-errors`), se muestra la alerta en historial y los correos | `#58`, `#66`, `#13` y `#32` fusionados/cerrados; flujo completo `firing` → `resolved` + ambos correos SNS verificados en vivo (falta sync de Amplify) | Mostrar historial y correos reales ya disparados si el botón no sincronizó a tiempo |
@@ -119,7 +119,7 @@ Resumen de `docs/knowledge/competencia.md` («Entregables» y «Cómo nos medimo
 
 **Qué se hace:** una pasada lenta por la pantalla, sin hacer clic todavía.
 
-**Estado hoy:** el tablero está publicado en Amplify (#50) conectado a la API real (`claudios-demo`, 12 servicios con `origin: real`). Ya están fusionados en el hito los reintentos ante `429` (#68), la tolerancia a fallos parciales (#69) y la distinción entre salud/cero y «sin dato» (#76); falta sincronizar Amplify tras los últimos merges.
+**Estado hoy:** el tablero está publicado en Amplify (#50) conectado a la API real (`claudios-demo`, servicios activos detectados con `origin: real`). Ya están fusionados en el hito los reintentos ante `429` (#68), la tolerancia a fallos parciales (#69) y la distinción entre salud/cero y «sin dato» (#76); falta sincronizar Amplify tras los últimos merges.
 
 **Plan B:** si la API fallara al momento de grabar, modo demo con los sellos «Demo» visibles y aclarando que son datos de demostración.
 
@@ -133,7 +133,7 @@ Resumen de `docs/knowledge/competencia.md` («Entregables» y «Cómo nos medimo
 
 **Qué se hace:** explicar el flujo sin llaves mostrando el enlace rápido y la conexión ya registrada.
 
-**Estado hoy:** `#20` cerrado, la UI de conexión en dos pasos (`#63`) y el recorte a las 6 acciones IAM usadas (`#65`) están fusionados; `AssumeRole` con `ExternalId` está probado en vivo en `claudios-demo` con 12 servicios reales. Se recomienda usar la variante «cuenta ya conectada antes de grabar» para no gastar 3 minutos esperando CloudFormation ni exponer IDs reales.
+**Estado hoy:** `#20` cerrado, la UI de conexión en dos pasos (`#63`) y el recorte a las 6 acciones IAM usadas (`#65`) están fusionados; `AssumeRole` con `ExternalId` está probado en vivo en `claudios-demo` con servicios reales detectados. Se recomienda usar la variante «cuenta ya conectada antes de grabar» para no gastar 3 minutos esperando CloudFormation ni exponer IDs reales.
 
 **Plan B:** si hace falta mostrar la creación en vivo, acelerar la espera de CloudFormation en edición, avisar en pantalla («acelerado») y tapar `AccountId`, `RoleArn` y `ExternalId`.
 
@@ -141,11 +141,11 @@ Resumen de `docs/knowledge/competencia.md` («Entregables» y «Cómo nos medimo
 
 ### Paso 4 · 1:30–1:55 · Servicios, salud y costo
 
-**Qué se ve:** el Panel con «Gasto del mes», «Servicios» y la lista de 12 servicios AWS reales con su estado y sello `Real`.
+**Qué se ve:** el Panel con «Gasto del mes», «Servicios» y la lista de servicios AWS activos detectados con su estado y sello `Real`.
 
 **Qué se hace:** recorrer la lista mostrando los servicios descubiertos automáticamente, su estado de salud y su gasto del mes.
 
-**Estado hoy:** los 12 servicios reales de `claudios-demo` aparecen con `origin: real`. **Importante:** Cost Explorer devuelve `[]` actualmente en la cuenta demo (`#31` y `#75` abiertos; `#76` ya distingue `$0` de «Sin dato» pero falta redesplegar y esperar la expiración del caché de 6 horas). Por eso el texto no debe señalar un servicio «en rojo» ni una factura específica si en pantalla todos están sanos o dicen `Sin dato`.
+**Estado hoy:** los servicios activos detectados en `claudios-demo` aparecen con `origin: real`. **Importante:** Cost Explorer devuelve `[]` actualmente en la cuenta demo (`#31` y `#75` abiertos; `#76` ya distingue `$0` de «Sin dato» pero falta redesplegar y esperar la expiración del caché de 6 horas). Por eso el texto no debe señalar un servicio «en rojo» ni una factura específica si en pantalla todos están sanos o dicen `Sin dato`.
 
 **Plan B:** usar la redacción neutra de abajo, que es verdadera tanto si hay servicios en rojo/con costo como si todos están en verde o `Sin dato`.
 
