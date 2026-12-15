@@ -73,8 +73,12 @@ def discover(
     client_factory: Callable[[dict[str, Any], str], Any],
     catalog: Any | None = None,
     now: datetime | None = None,
+    check_health: Callable[[str, str, set[Any]], str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return contract Services for recently active AWS namespaces in each region.
+
+    Health comes from the account's CloudWatch alarms. `check_health(region, namespace, metrics)` answers for the
+    services without one; unset, their health is unknown.
 
     The factory must create an authorized CloudWatch client for this connection and
     region. The caller owns role assumption and credential lifetime (#20).
@@ -95,21 +99,22 @@ def discover(
     services: list[dict[str, Any]] = []
     for region in dict.fromkeys(regions):
         client = client_factory(connection, region)
-        namespaces: set[str] = set()
+        namespaces: dict[str, set[Any]] = {}
         for page in _pages(client, "list_metrics", {"RecentlyActive": "PT3H"}):
             for metric in page.get("Metrics", []):
                 if not isinstance(metric, dict) or not isinstance(metric.get("MetricName"), str):
                     raise RuntimeError("CloudWatch ListMetrics returned an invalid metric")
                 namespace = metric.get("Namespace")
                 if isinstance(namespace, str) and namespace.startswith("AWS/"):
-                    namespaces.add(namespace)
+                    dimensions = tuple(sorted((d["Name"], d["Value"]) for d in metric.get("Dimensions", [])))
+                    namespaces.setdefault(namespace, set()).add((metric["MetricName"], dimensions))
         if not namespaces:
             continue
 
         states_by_namespace: dict[str, set[str]] = {key: set() for key in namespaces}
         for page in _pages(client, "describe_alarms", {"AlarmTypes": ["MetricAlarm"]}):
             for alarm in page.get("MetricAlarms", []):
-                for namespace in _alarm_namespaces(alarm) & namespaces:
+                for namespace in _alarm_namespaces(alarm) & namespaces.keys():
                     state = alarm.get("StateValue")
                     if isinstance(state, str):
                         states_by_namespace[namespace].add(state)
@@ -121,6 +126,9 @@ def discover(
                 if catalog
                 else namespace.split("/", 1)[1]
             )
+            health = _health(states_by_namespace[namespace])
+            if check_health is not None and not states_by_namespace[namespace]:
+                health = check_health(region, namespace, namespaces[namespace])
             services.append(
                 {
                     "id": f"{connection_id}:{namespace}:{region}",
@@ -129,7 +137,7 @@ def discover(
                     "key": namespace,
                     "name": name,
                     "region": region,
-                    "health": _health(states_by_namespace[namespace]),
+                    "health": health,
                     "curated": curated,
                     "provenance": {"origin": "real", "fetchedAt": fetched_at},
                 }

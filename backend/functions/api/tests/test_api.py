@@ -348,6 +348,25 @@ class ApiTest(unittest.TestCase):
         self.assertEqual({item["provider"] for item in self.call("GET", "/connections", key=KEY)[1]},
                          {"aws", "firebase", "supabase"})
 
+        # Naming a connection in the deployment shows it without the key, except for its logs.
+        self.app = App(store, KEY, accounts, public_aws_connection_id="aws-1", public_connection_ids="firebase-1, aws-2")
+        accounts.calls.clear()
+        self.assertEqual([item["id"] for item in self.call("GET", "/connections")[1]], ["aws-1", "firebase-1"])
+        self.assertEqual({item["connectionId"] for item in self.call("GET", "/services")[1]}, {"aws-1", "firebase-1"})
+        self.assertEqual(self.call("GET", "/services/firebase-1:firebase/project/metrics")[0], 200)
+        self.assertEqual(self.call("POST", "/metrics/query", {**base_query, "refs": [firebase_ref]})[0], 200)
+        self.assertIn("firebase-widget", [widget["id"] for widget in self.call("GET", "/dashboard")[1]["widgets"]])
+        self.assertIn("rule-firebase", {rule["id"] for rule in self.call("GET", "/alert-rules")[1]})
+        self.assertIn("event-firebase", {event["id"] for event in self.call("GET", "/alerts")[1]})
+        self.assertEqual(self.call("GET", "/logs")[0], 200)
+        self.assertEqual([call for call in accounts.calls if call[0] == "logs"], [("logs", ["aws-1"])])
+        for query in ({"connectionId": "firebase-1"}, {"service": "firebase/functions"}):
+            self.assertEqual(self.call("GET", "/logs", query=query)[0], 401)
+        self.assertEqual(self.call("GET", "/logs", query={"connectionId": "firebase-1"}, key=KEY)[0], 200)
+        self.assertEqual(self.call("DELETE", "/connections/firebase-1")[0], 401)
+        for private in ("aws-2", "supabase-1"):
+            self.assertEqual(self.call("GET", "/services", query={"connectionId": private})[0], 401)
+
     def test_connected_accounts_are_not_public_without_an_explicit_aws_allowlist(self):
         class ConnectedAccounts:
             def connections(self):

@@ -1,9 +1,9 @@
 """Routes of contract/openapi.yaml, independent of how they are served (Lambda or the local server).
 
 Until an account is connected, reads come from contract/fixtures/, whose provenance says `demo`. Once providers are
-connected, examples are not mixed with their real data. Anonymous reads expose only the AWS connection explicitly
-allowlisted for the demo; private provider reads and all writes require the team key. In production, filtered log reads
-also require a visible public AWS connection.
+connected, examples are not mixed with their real data. Anonymous reads expose only the connections explicitly
+allowlisted for the demo; any other read and all writes require the team key. Anonymous log reads are limited to the
+allowlisted AWS connection, because the logs of a Supabase or Firebase project may carry data of its users.
 """
 from __future__ import annotations
 
@@ -146,20 +146,22 @@ def _ask(invalid: ApiError, call: Callable[..., Any], *args: Any, **kwargs: Any)
         raise invalid from None
     except RuntimeError as error:
         log.exception("provider failure")
-        raise ApiError(502, *explain(error)) from None
+        status = 503 if getattr(error, "code", None) in ("client_secret_unavailable", "not_configured") else 502
+        raise ApiError(status, *explain(error)) from None
 
 
 class App:
     def __init__(self, store: Store, write_key: str, accounts: Accounts | None = None, dashboard_url: str = "",
                  *, alert_email: str | None = None, copilot: Assistant | None = None,
                  simulator: Callable[[str, str | None], Mapping[str, str]] | None = None,
-                 public_aws_connection_id: str = "") -> None:
+                 public_aws_connection_id: str = "", public_connection_ids: str = "") -> None:
         if not write_key:
             raise ValueError("a write key is required")
         self._store, self._key, self._accounts, self._dashboard_url = store, write_key, accounts, dashboard_url
         self._alert_email = alert_email
         self._copilot, self._simulator = copilot, simulator
         self._public_aws_connection_id = public_aws_connection_id
+        self._public_connection_ids = {id_.strip() for id_ in public_connection_ids.split(",") if id_.strip()}
 
     def handle(self, method: str, path: str, query: Mapping[str, str], body: str | None,
                key: str | None, caller_function_arn: str | None = None) -> tuple[int, Any]:
@@ -190,12 +192,11 @@ class App:
         connections = self._accounts.connections() if self._accounts else []
         if authorized:
             return connections
-        # Public demo reads are limited to the explicitly configured AWS connection.
-        # OAuth providers remain private until the API has user-level authentication.
-        if not self._public_aws_connection_id:
-            return []
-        return [connection for connection in connections
-                if connection.get("provider") == "aws" and connection.get("id") == self._public_aws_connection_id]
+        # Public demo reads are limited to the connections named in the deployment: one of AWS, and the chosen ones
+        # of Supabase and Firebase.
+        return [connection for connection in connections if connection.get("id") and (
+            connection["id"] == self._public_aws_connection_id if connection.get("provider") == "aws"
+            else connection["id"] in self._public_connection_ids)]
 
     def _query(self, body: Any, authorized: bool = False) -> Any:
         refs = validation.metric_query(body)
@@ -224,7 +225,7 @@ class App:
     def _ask_copilot(self, body: Any, authorized: bool) -> Any:
         """Answer under the same read authorization rules as the direct API routes."""
         if not authorized and self._accounts is not None and self._accounts.connections() and not self._connected():
-            raise ApiError(401, "unauthorized", "El copiloto necesita una conexión AWS pública o la clave del equipo.")
+            raise ApiError(401, "unauthorized", "El copiloto necesita una conexión pública o la clave del equipo.")
         if self._copilot is None:
             raise ApiError(503, "not_configured", "El copiloto no está configurado en este despliegue.")
         return self._copilot.answer(
@@ -240,6 +241,8 @@ class App:
             validation.log_level(query.get("level"))
         all_connected = self._connected(authorized=True)
         connected = self._connected(authorized)
+        if path == "logs" and not authorized:
+            connected = [connection for connection in connected if connection.get("provider") == "aws"]
         has_connections = bool(all_connected)
         requested_log_service = query.get("service")
         if path == "logs" and not authorized and self._accounts is not None and requested_log_service:
@@ -479,8 +482,13 @@ class App:
 
         With a dashboard, the answer is (302, its address) instead of a JSON body.
         """
-        if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.can_connect(provider):
+        if provider not in ("supabase", "firebase") or not self._accounts or not self._accounts.has_provider(provider):
             raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
+        if not self._accounts.can_connect(provider):
+            error = self._accounts.connection_error(provider)
+            if error and getattr(error, "code", None) == "client_secret_unavailable":
+                raise ApiError(503, "provider_unavailable", "No pudimos validar la conexión ahora. Intenta de nuevo.")
+            raise ApiError(503, "not_configured", "Falta configurar este proveedor en el despliegue.")
         code, message = "connected", "Cuenta conectada."
         try:
             self._accounts.finish(provider, query)
@@ -504,6 +512,9 @@ class App:
                 ("aws", ""), ("aws", "start"), ("supabase", "start"), ("firebase", "start")):
             raise ApiError(404, "not_found", "Esa ruta no existe en la API.")
         if not self._accounts.can_connect(provider):
+            error = self._accounts.connection_error(provider)
+            if error and getattr(error, "code", None) == "client_secret_unavailable":
+                raise ApiError(503, "provider_unavailable", "No pudimos validar la conexión ahora. Intenta de nuevo.")
             raise ApiError(503, "not_configured", "Falta configurar este proveedor en el despliegue.")
         if action == "start":
             return 200, self._accounts.start(provider)

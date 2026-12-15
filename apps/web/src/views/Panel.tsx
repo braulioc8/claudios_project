@@ -60,6 +60,7 @@ export function Panel() {
       <Async state={state}>
         {({ services, costs, events, rules, logs, connections, dashboard, dashboardFailed, pinnedSeries, seriesFailed }) => {
           const total = costs.reduce((s, c) => s + c.amountUsd, 0)
+          const charged = costs.filter((c) => c.amountUsd > 0).length
           const firing = firingRuleIds(events)
           const alarms = services.filter((s) => s.health === 'alarm').length
           const warnings = services.filter((s) => s.health === 'warning').length
@@ -70,8 +71,8 @@ export function Panel() {
               <section className="kpis" aria-label="Resumen">
                 <div className="card kpi">
                   <div className="kpi-head"><span className="muted small">Gasto del mes</span>{costs.length > 0 && <ProvenanceBadge origin={worstOrigin(costs.map((c) => c.provenance.origin))} />}</div>
-                  <p className="kpi-value">{isMissing(costs) ? 'Sin dato' : usd(total)}</p>
-                  <p className="muted small">{isMissing(costs) ? 'No pudimos leer los costos' : `${costs.length} ${costs.length === 1 ? 'servicio con costo' : 'servicios con costo'}`} · <Link to="/costos">ver detalle</Link></p>
+                  <p className="kpi-value">{costs.length === 0 ? 'Sin dato' : usd(total)}</p>
+                  <p className="muted small">{isMissing(costs) ? 'No pudimos leer los costos' : costs.length === 0 ? 'Aún no hay costos de este mes' : `${charged} ${charged === 1 ? 'servicio con costo' : 'servicios con costo'}`} · <Link to="/costos">ver detalle</Link></p>
                 </div>
                 <div className="card kpi">
                   <div className="kpi-head"><span className="muted small">Servicios</span>{services.length > 0 && <ProvenanceBadge origin={worstOrigin(services.map((s) => s.provenance.origin))} />}</div>

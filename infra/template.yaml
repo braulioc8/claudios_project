@@ -12,7 +12,7 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 20
-    Description: Team key for writes and team-only provider reads. Anonymous reads expose only PublicAwsConnectionId.
+    Description: Team key for writes and team-only provider reads. Anonymous reads expose only PublicAwsConnectionId and PublicConnectionIds.
   AlertEmail:
     Type: String
     NoEcho: true
@@ -26,6 +26,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Connection ID of the single AWS account visible to anonymous demo readers; leave empty to keep connected accounts private.
+  PublicConnectionIds:
+    Type: String
+    Default: ''
+    Description: Connection IDs of Supabase and Firebase visible to anonymous demo readers, separated by commas. Their logs still need the team key.
   DashboardUrl:
     Type: String
     Default: ''
@@ -34,10 +38,10 @@ Parameters:
     Type: String
     Default: ''
     Description: OAuth App of Supabase. Without it, Supabase cannot be connected.
-  SupabaseClientSecret:
+  SupabaseClientSecretArn:
     Type: String
     Default: ''
-    NoEcho: true
+    Description: ARN of the Supabase OAuth client secret in Secrets Manager; the secret is never a Lambda environment variable.
   SupabaseProject:
     Type: String
     Default: ''
@@ -46,10 +50,10 @@ Parameters:
     Type: String
     Default: ''
     Description: OAuth client of Google. Without it, Firebase cannot be connected.
-  FirebaseClientSecret:
+  FirebaseClientSecretArn:
     Type: String
     Default: ''
-    NoEcho: true
+    Description: ARN of the Firebase OAuth client secret in Secrets Manager; the secret is never a Lambda environment variable.
   FirebaseProject:
     Type: String
     Default: ''
@@ -62,11 +66,31 @@ Parameters:
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasSupabaseClientSecretArn: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+  HasFirebaseClientSecretArn: !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
   EnableAlertEvaluationSchedule: !And
     - !Equals [!Ref EnableAlertEvaluation, 'true']
     - !Condition HasAlertEmail
 
 Rules:
+  SupabaseOAuthConfigurationIsComplete:
+    RuleCondition: !Or
+      - !Not [!Equals [!Ref SupabaseClientId, '']]
+      - !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SupabaseClientId, '']]
+        AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
+      - Assert: !Not [!Equals [!Ref SupabaseClientSecretArn, '']]
+        AssertDescription: Set SupabaseClientId and SupabaseClientSecretArn together.
+  FirebaseOAuthConfigurationIsComplete:
+    RuleCondition: !Or
+      - !Not [!Equals [!Ref FirebaseClientId, '']]
+      - !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref FirebaseClientId, '']]
+        AssertDescription: Set FirebaseClientId and FirebaseClientSecretArn together.
+      - Assert: !Not [!Equals [!Ref FirebaseClientSecretArn, '']]
+        AssertDescription: Set FirebaseClientId and FirebaseClientSecretArn together.
   AlertEvaluationRequiresEmail:
     RuleCondition: !Equals [!Ref EnableAlertEvaluation, 'true']
     Assertions:
@@ -111,13 +135,14 @@ Resources:
           CACHE_TABLE_NAME: !Ref CacheTable
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
           PUBLIC_AWS_CONNECTION_ID: !Ref PublicAwsConnectionId
+          PUBLIC_CONNECTION_IDS: !Ref PublicConnectionIds
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn   # the only one the connected accounts trust
           DASHBOARD_URL: !Ref DashboardUrl
           SUPABASE_CLIENT_ID: !Ref SupabaseClientId
-          SUPABASE_CLIENT_SECRET: !Ref SupabaseClientSecret
+          SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
-          FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
+          FIREBASE_CLIENT_SECRET_ARN: !Ref FirebaseClientSecretArn
           FIREBASE_PROJECT: !Ref FirebaseProject
           PROBE_FUNCTION_ARN: !GetAtt ChaosProbeFunction.Arn
           COPILOT_MODEL: us.amazon.nova-lite-v1:0   # US inference profile
@@ -272,6 +297,42 @@ Resources:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api'
       RetentionInDays: 14
 
+  SupabaseOAuthSecretReadPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasSupabaseClientSecretArn
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-supabase-oauth-secret-read'
+      Roles: [!Ref ApiFunctionRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow   # only the API and evaluator can read the configured Supabase OAuth client secret
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref SupabaseClientSecretArn
+            Condition:
+              ArnEquals:
+                lambda:SourceFunctionArn:
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+
+  FirebaseOAuthSecretReadPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasFirebaseClientSecretArn
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-firebase-oauth-secret-read'
+      Roles: [!Ref ApiFunctionRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow   # only the API and evaluator can read the configured Firebase OAuth client secret
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref FirebaseClientSecretArn
+            Condition:
+              ArnEquals:
+                lambda:SourceFunctionArn:
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-api'
+                  - !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-alert-evaluator'
+
   AlertEvaluationFunction:
     Type: AWS::Serverless::Function
     Condition: EnableAlertEvaluationSchedule
@@ -296,10 +357,10 @@ Resources:
           CONNECT_TEMPLATE_URL: !Ref ConnectTemplateUrl
           PRINCIPAL_ARN: !GetAtt ApiFunctionRole.Arn
           SUPABASE_CLIENT_ID: !Ref SupabaseClientId
-          SUPABASE_CLIENT_SECRET: !Ref SupabaseClientSecret
+          SUPABASE_CLIENT_SECRET_ARN: !Ref SupabaseClientSecretArn
           SUPABASE_PROJECT: !Ref SupabaseProject
           FIREBASE_CLIENT_ID: !Ref FirebaseClientId
-          FIREBASE_CLIENT_SECRET: !Ref FirebaseClientSecret
+          FIREBASE_CLIENT_SECRET_ARN: !Ref FirebaseClientSecretArn
           FIREBASE_PROJECT: !Ref FirebaseProject
       Events:
         EveryMinute:

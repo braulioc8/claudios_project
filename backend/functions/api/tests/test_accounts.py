@@ -29,7 +29,8 @@ class FakeAws:
     def __init__(self):
         self.external_id, self.now = None, datetime.now(timezone.utc)
         self.assumed, self.cost_calls, self.cost_fails, self.namespaces = 0, [], False, ["AWS/Lambda"]
-        self.exact = True
+        self.exact, self.alarms, self.metric_calls, self.metrics_fail = True, True, 0, False
+        self.amount = "1.5"
 
     def __call__(self, service, region=None, credentials=None):
         if service != "sts" and (credentials or {}).get("SessionToken") != "t":
@@ -48,9 +49,12 @@ class FakeAws:
         return {"Metrics": [{"Namespace": n, "MetricName": "Errors", "Dimensions": []} for n in self.namespaces]}
 
     def describe_alarms(self, **_):
-        return {"MetricAlarms": [{"Namespace": "AWS/Lambda", "StateValue": "OK"}]}
+        return {"MetricAlarms": [{"Namespace": "AWS/Lambda", "StateValue": "OK"}] if self.alarms else []}
 
     def get_metric_data(self, **request):
+        self.metric_calls += 1
+        if self.metrics_fail:
+            raise RuntimeError("denied")
         return {"MetricDataResults": [{"Id": q["Id"], "StatusCode": "Complete", "Timestamps": [self.now], "Values": [2.0]}
                                       for q in request["MetricDataQueries"]]}
 
@@ -59,7 +63,7 @@ class FakeAws:
         if self.cost_fails:
             raise RuntimeError("not enabled")
         return {"ResultsByTime": [{"Groups": [{"Keys": ["AWS Lambda"],
-                                               "Metrics": {"UnblendedCost": {"Amount": "1.5", "Unit": "USD"}}}]}]}
+                                               "Metrics": {"UnblendedCost": {"Amount": self.amount, "Unit": "USD"}}}]}]}
 
     def describe_log_groups(self, **_):
         return {"logGroups": [{"logGroupName": "/aws/lambda/x"}]}
@@ -202,6 +206,28 @@ class AccountsTest(unittest.TestCase):
         with self.assertLogs(level="ERROR"):
             status, error = self.call("GET", "/costs", query=self.this_month())
         self.assertEqual((status, error["code"]), (502, "provider_failed"))
+
+    def test_health_without_alarms_is_checked_once_every_few_minutes(self):
+        self.connect()
+        self.aws.alarms = False
+        for _ in range(2):
+            self.assertEqual(self.call("GET", "/services")[1][0]["health"], "ok")   # 2 errors, the threshold is 5
+        self.assertEqual(self.aws.metric_calls, 1)
+
+    def test_services_survive_without_health(self):
+        self.connect()
+        self.aws.alarms, self.aws.metrics_fail = False, True
+        with self.assertLogs("backend.functions.api.aws", "ERROR"):
+            status, services = self.call("GET", "/services")
+        self.assertEqual((status, services[0]["health"]), (200, "unknown"))
+
+    def test_a_cost_of_zero_is_an_answer(self):
+        self.connect()
+        self.aws.amount = "0"
+        self.assertEqual(self.call("GET", "/services")[1][0]["monthToDateCostUsd"], 0)
+        costs = self.call("GET", "/costs", query=self.this_month())[1]
+        check("CostItem", costs, many=True)
+        self.assertEqual([c["amountUsd"] for c in costs], [0])
 
     def test_only_the_team_can_ask_for_other_months(self):
         self.connect()

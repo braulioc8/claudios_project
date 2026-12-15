@@ -70,6 +70,8 @@ class DynamoInfrastructureTests(unittest.TestCase):
         self.assertEqual(parameters["PublicAwsConnectionId"]["Default"], "")
         environment = self.resources["ApiFunction"]["Properties"]["Environment"]["Variables"]
         self.assertEqual(environment["PUBLIC_AWS_CONNECTION_ID"], {"!Ref": "PublicAwsConnectionId"})
+        self.assertEqual(parameters["PublicConnectionIds"]["Default"], "")
+        self.assertEqual(environment["PUBLIC_CONNECTION_IDS"], {"!Ref": "PublicConnectionIds"})
 
     def test_api_role_has_exact_gsi_query_permission_and_scoped_assume_role(self):
         statements = self.resources["ApiFunction"]["Properties"]["Policies"][0]["Statement"]

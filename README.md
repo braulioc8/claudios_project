@@ -1,8 +1,8 @@
 # Claudios
 
-**Todos tus servicios en la nube, en un solo tablero.** Conectas tus cuentas de AWS, Supabase y Firebase y ves cada
-servicio que usas con su salud, sus métricas, sus registros y su costo. Las alertas te avisan antes de que algo se
-caiga o te cobre de más, y un asistente de IA te explica qué pasó.
+**Todos tus servicios en la nube, en un solo tablero.** Claudios reúne la salud, las métricas y los registros de AWS,
+Supabase y Firebase, y en AWS también el costo de cada servicio. Te avisa por correo cuando algo falla y un asistente de
+IA te ayuda a entender qué pasó.
 
 Proyecto del **Hackathon «AWS desde Cero»** de Código Facilito, Reto 5: Productividad laboral.
 
@@ -18,17 +18,22 @@ pequeños pierden tiempo cada día en eso.
 
 ## La solución
 
-1. **Conectas una cuenta en un clic.** En AWS, un enlace de CloudFormation crea en tu cuenta un rol de solo lectura:
-   nunca pedimos llaves. Supabase y Firebase se conectan con OAuth.
-2. **El tablero se arma solo.** Descubre los servicios que realmente usas y muestra, para cada uno, las métricas que
-   importan con nombres claros, su salud y lo que llevas gastado en el mes.
-3. **Ves todo y fijas lo tuyo.** Cualquier métrica de cualquier servicio está a mano; fijas en tu tablero lo que te
-   importa.
-4. **Alertas en lenguaje claro.** Defines reglas sobre cualquier métrica o sobre el gasto del mes y te llega un correo
-   que dice qué pasó y qué revisar.
-5. **Un asistente que entiende tu cuenta.** Preguntas "¿por qué subió mi factura?" o "¿qué falló a las 3 pm?".
+1. **Conectas tus cuentas sin entregar llaves.** En AWS, un enlace de CloudFormation crea en tu cuenta un rol de solo
+   lectura. Supabase y Firebase se conectan con OAuth, también de solo lectura.
+2. **Ves lo que usas sin armar paneles a mano.** Claudios detecta tus servicios y muestra su salud y sus métricas
+   principales con nombres claros en español. En AWS, también el gasto del mes. Las métricas de Supabase dependen de tu
+   plan.
+3. **Fijas lo tuyo.** Consultas las métricas de cada servicio y fijas en tu tablero las que te importan.
+4. **Recibes alertas en lenguaje claro.** Defines reglas sobre una métrica o sobre el gasto del mes. Se evalúan cada
+   minuto y te llega un correo que dice qué pasó. Puedes simular un incidente y ver el recorrido completo.
+5. **Le preguntas al asistente.** "¿Por qué subió mi factura?" o "¿qué falló a las 3 pm?". Responde consultando los datos
+   de tus cuentas.
 
 Cada dato muestra de dónde viene (real, estimado o de demostración) y cuándo se obtuvo.
+
+> **Estado al 14 de diciembre de 2026.** Probado en la demo con una cuenta real de AWS: servicios, métricas, registros,
+> simulador y correos de alerta. En puesta a punto: las conexiones reales de Supabase y Firebase, las respuestas del
+> asistente y los datos de costos.
 
 ## Cómo usamos AWS
 
@@ -39,12 +44,12 @@ Cada dato muestra de dónde viene (real, estimado o de demostración) y cuándo 
 | Amazon CloudWatch | Fuente de las métricas, alarmas y registros de las cuentas conectadas |
 | AWS Cost Explorer | Costo por servicio |
 | AWS IAM + AWS STS + AWS CloudFormation | Conexión de cuentas con un rol de solo lectura, sin llaves |
+| Amazon S3 | Aloja la plantilla del rol de solo lectura que abre CloudFormation |
 | Amazon DynamoDB | Conexiones, reglas, alertas, tableros y caché |
-| Amazon EventBridge Scheduler | Evalúa las alertas cada minuto |
+| Amazon EventBridge | Evalúa las alertas cada minuto |
 | Amazon SNS | Envía los correos de alerta |
 | AWS Secrets Manager | Guarda cifrados los tokens de Supabase y Google |
-| Amazon Bedrock | El asistente de IA |
-| Amazon Cognito | Inicio de sesión |
+| Amazon Bedrock | El modelo del asistente de IA |
 | AWS SAM | Toda la infraestructura como código |
 
 La arquitectura completa está en [`docs/PLAN.md`](docs/PLAN.md#2-arquitectura).

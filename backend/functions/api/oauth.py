@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import json
+import logging
 import secrets as random
 import time
 from typing import Any, Callable, Mapping
@@ -11,8 +12,10 @@ import urllib.parse
 import urllib.request
 
 from backend.connectors import firebase, supabase
+from .oauth_settings import OAuthClientSecretError
 
 SCRAPE_SECONDS = 30   # Supabase allows 10 metric reads a minute per project, and opening a service takes two
+log = logging.getLogger(__name__)
 
 
 class Http:
@@ -49,9 +52,12 @@ class OAuthAccounts:
 
     def __init__(self, provider: str, *, workspace: str, client_id: str, client_secret: str, base_url: str,
                  states: Any, secrets: Any, http: Any, project: str | None = None,
+                 client_secret_loader: Callable[[], str] | None = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  sleep: Callable[[float], None] = time.sleep) -> None:
         self._provider, self._workspace, self._states, self._http = provider, workspace, states, http
+        self._client_secret_loader = client_secret_loader
+        self._client_secret_error: OAuthClientSecretError | None = None
         self._api = {"supabase": supabase, "firebase": firebase}[provider]
         config = {"supabase": supabase.SupabaseOAuthConfig, "firebase": firebase.GoogleOAuthConfig}[provider]
         self._config = config(client_id, client_secret, f"{base_url}/connections/{provider}/callback")
@@ -60,13 +66,53 @@ class OAuthAccounts:
         self._clock, self._sleep = clock, sleep
         self._saved: dict[str, Mapping[str, Any]] = {}   # reused while the Lambda stays warm
 
+    @property
+    def can_connect(self) -> bool:
+        return self._ensure_client_secret()
+
+    @property
+    def connection_error(self) -> OAuthClientSecretError | None:
+        """The last sanitized client-secret failure, if a connect/read check just encountered one."""
+        return self._client_secret_error
+
+    def _ensure_client_secret(self) -> bool:
+        """Load a missing secret on demand; failures are retried on the next OAuth/read operation."""
+        if self._config.client_secret:
+            self._client_secret_error = None
+            return True
+        if self._client_secret_loader is None:
+            self._client_secret_error = OAuthClientSecretError(self._provider, "secret_not_configured")
+            return False
+        try:
+            client_secret = self._client_secret_loader()
+        except OAuthClientSecretError as error:
+            self._client_secret_error = error
+            log.error("OAuth client secret is unavailable",
+                      extra={"provider": self._provider, "reason": error.reason})
+            return False
+        if not client_secret:
+            self._client_secret_error = OAuthClientSecretError(self._provider, "secret_value_missing")
+            return False
+        self._config = type(self._config)(self._config.client_id, client_secret, self._config.redirect_uri)
+        self._client_secret_error = None
+        return True
+
+    def _require_client_secret(self) -> None:
+        if self._ensure_client_secret():
+            return
+        if self._client_secret_error is not None:
+            raise self._client_secret_error
+        raise OAuthClientSecretError(self._provider, "secret_not_configured")
+
     # Connecting
 
     def start(self) -> dict[str, str]:
+        self._require_client_secret()
         return self._api.start_connect(workspace=self._workspace, config=self._config, state_store=self._states)
 
     def finish(self, query: Mapping[str, str], existing: list[dict[str, Any]]) -> dict[str, Any]:
         """The provider sent the person back: exchange the code. Connecting a project again keeps its id."""
+        self._require_client_secret()
         connection = self._api.handle_callback(
             workspace=self._workspace, code=query.get("code"), state=query.get("state", ""), error=query.get("error"),
             config=self._config, state_store=self._states, secret_store=self._tokens, http_client=self._http,
@@ -110,6 +156,7 @@ class OAuthAccounts:
         return tokens
 
     def _refresh(self, id_: str) -> Mapping[str, Any]:
+        self._require_client_secret()
         try:
             self._api.refresh_access_token(workspace=self._workspace, connection_id=id_, config=self._config,
                                            secret_store=self._tokens, http_client=self._http, now=self._clock())

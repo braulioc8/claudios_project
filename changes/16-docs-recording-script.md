@@ -1,0 +1,1 @@
+Actualiza el guion de grabación del video con el estado real al 14-12 (incluyendo teleprompter listo para grabar en versión completa y versión solo AWS en vivo) y alinea `docs/PLAN.md` §6 con la evidencia del diferencial (`#9` / `#41`).
