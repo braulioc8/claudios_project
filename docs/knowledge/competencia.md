@@ -1,6 +1,6 @@
 # La competencia: Hackathon «AWS desde Cero» (Código Facilito)
 
-Fuente: el reglamento oficial de participación (última actualización: 25 de noviembre de 2026) y el texto del reto
+Fuente: el reglamento oficial de participación (última actualización: 13 de diciembre de 2026) y el texto del reto
 que recibió el equipo. Este archivo los resume para que cualquier persona o agente compare el producto con lo que se
 pide. Ante una duda de interpretación, manda el reglamento original y el Discord oficial del evento.
 
@@ -41,18 +41,18 @@ Fuente: https://codigofacilito.com/aws/hackathon
 | **Cierre de entregas** | **14 de diciembre de 2026, 23:59**. Lo entregado después no es elegible |
 | Ganadores | 17 de diciembre de 2026, en vivo en el canal de YouTube de Código Facilito |
 
-## Qué hace elegible una propuesta (§6)
+## Qué hace elegible una propuesta (§7)
 1. Desarrollada durante el periodo oficial (11 al 14 de diciembre de 2026).
 2. Usa servicios de AWS.
 3. Cumple los requisitos de entrega y documentación oficiales (pueden cambiar; se avisan por escrito).
-4. Entregada por el canal oficial de Código Facilito antes del cierre.
+4. Entregada por el formulario oficial de Código Facilito antes del cierre, una sola vez por equipo.
 5. Trabajo original del equipo: nada publicado antes ni presentado en otro concurso.
 6. Sin infringir derechos de autor, propiedad intelectual ni derechos de terceros.
 7. Sin contenido ofensivo, ilegal o discriminatorio.
 
 Se puede usar cualquier lenguaje de programación.
 
-## Entregables (§6)
+## Entregables (§7)
 - **Repositorio público en GitHub con el código y un README.**
 - **Enlace a la demo en línea.**
 - **Un video de presentación por equipo**, que muestre los objetivos de la solución, sus componentes principales y
@@ -60,6 +60,7 @@ Se puede usar cualquier lenguaje de programación.
   - **5 minutos como máximo. Si se excede, el proyecto queda descalificado** para la elección del ganador.
   - Debe **explicar cómo se usaron los servicios de AWS**.
   - Puede mostrar fragmentos de código sin información sensible.
+- El repositorio no se modifica después del cierre: un cambio posterior puede descalificar (formulario de entrega).
 
 ## Evaluación (§9)
 
@@ -77,11 +78,13 @@ La decisión del jurado es final, definitiva e inapelable.
 Detalle de la investigación del toolkit de integración: `docs/research/criterios-jurado-y-toolkit.md`.
 
 ## Otros puntos que nos afectan
-- Equipos de 1 a 4 personas (§2). Los premios son individuales e iguales para cada integrante (§10).
-- La propiedad intelectual es 100 % del equipo; Código Facilito puede usar la propuesta con fines promocionales (§7).
-- El uso de bots o programas automatizados *para vulnerar la integridad del concurso* es motivo de sanción (§12).
+- Equipos de 1 a 4 personas (§2). Los premios son individuales e iguales para cada integrante (§11).
+- En la entrega se registran todos y únicamente los integrantes que contribuyeron, inscritos en el hackathon; cada
+  persona está en un solo proyecto y después del cierre no se cambian integrantes (§6).
+- La propiedad intelectual es 100 % del equipo; Código Facilito puede usar la propuesta con fines promocionales (§8).
+- El uso de bots o programas automatizados *para vulnerar la integridad del concurso* es motivo de sanción (§13).
   Construir el proyecto con agentes de IA no es eso.
-- Código de conducta: https://github.com/codigofacilito/codigo-conducta (§11).
+- Código de conducta: https://github.com/codigofacilito/codigo-conducta (§12).
 
 ## Cómo nos medimos contra esto
 Antes de cerrar el hito `v0.1.0`, alguien recorre esta lista: README completo, demo en línea funcionando, video de 5
