@@ -26,7 +26,7 @@ class HandlerWiringTests(unittest.TestCase):
         "ALERT_EMAIL": "notify@example.test",
         "PUBLIC_AWS_CONNECTION_ID": "aws-demo",
         "PUBLIC_CONNECTION_IDS": "firebase-demo, supabase-demo",
-        "COPILOT_MODEL": "amazon.nova-lite-v1:0",
+        "COPILOT_MODEL": "us.amazon.nova-lite-v1:0",
         "COPILOT_DAILY_QUESTIONS": "10",
     }, clear=False)
     def test_app_receives_alert_email_and_copilot_with_connected_accounts(self) -> None:
@@ -65,7 +65,7 @@ class HandlerWiringTests(unittest.TestCase):
         "DASHBOARD_URL": "https://example.test",
         "ALERT_EMAIL": "notify@example.test",
         "PROBE_FUNCTION_ARN": "arn:aws:lambda:us-east-2:123456789012:function:claudios-demo-chaos",
-        "COPILOT_MODEL": "amazon.nova-lite-v1:0",
+        "COPILOT_MODEL": "us.amazon.nova-lite-v1:0",
         "COPILOT_DAILY_QUESTIONS": "10",
     }, clear=False)
     def test_app_wires_alerts_copilot_and_simulator_together(self) -> None:

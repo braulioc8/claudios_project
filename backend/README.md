@@ -217,7 +217,7 @@ acepta el mes en curso, porque AWS cobra cada periodo nuevo.
 ## El asistente (`backend/functions/copilot/`)
 
 `POST /copilot` recibe una pregunta y responde con los datos de las cuentas conectadas. Amazon Bedrock (Converse, modelo
-`amazon.nova-lite-v1:0`) decide qué consultar; `tools.py` lo lee de nuestra propia API:
+`us.amazon.nova-lite-v1:0`) decide qué consultar; `tools.py` lo lee de nuestra propia API:
 
 | Herramienta | Qué lee |
 |---|---|
