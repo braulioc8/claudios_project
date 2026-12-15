@@ -6,8 +6,9 @@ IA te ayuda a entender qué pasó.
 
 Proyecto del **Hackathon «AWS desde Cero»** de Código Facilito, Reto 5: Productividad laboral.
 
-> 🚧 En construcción hacia `v0.1.0`, la entrega del 14 de diciembre de 2026. Aquí se agregarán el enlace a la demo
-> en línea y el video.
+**Demo en línea:** <https://v0-0-0-toward-v0-1-0.d3n9ztdf6mm4bv.amplifyapp.com> (publicada con AWS Amplify Hosting).
+
+> 🚧 En construcción hacia `v0.1.0`, la entrega del 14 de diciembre de 2026. Aquí se agregará el video.
 
 ## El problema
 
