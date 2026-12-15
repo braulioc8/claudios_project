@@ -525,6 +525,33 @@ class FirebaseConnectorTests(unittest.TestCase):
             ],
         )
 
+    def test_discover_skips_a_product_whose_history_google_forbids(self) -> None:
+        desc_url = "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/metricDescriptors"
+        http = FakeHttpClient({
+            ("GET", "https://firebase.googleapis.com/v1beta1/projects"): [
+                (200, json.dumps({"results": [{"projectId": "mi-app-escolar-123", "state": "ACTIVE"}]})),
+            ],
+            ("GET", desc_url): [
+                (200, json.dumps({"metricDescriptors": [{"type": "firestore.googleapis.com/document/read_count"}]})),
+                (200, "{}"),   # Hosting: nothing recent
+                (200, "{}"),   # Auth: nothing recent
+                (200, "{}"),   # Functions: nothing recent
+            ],
+            ("GET", "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/timeSeries"): [
+                (403, "{}"), (403, "{}"),   # Hosting was never set up: Google forbids its history
+                (200, "{}"), (200, "{}"),   # Auth: never used
+                (200, "{}"), (200, "{}"),   # Functions: never used
+            ],
+        })
+
+        services = discover(self.connection, access_token="tok", http_client=http, now=self.now)
+        self.assertEqual([s["key"] for s in services], ["firebase/firestore"])
+
+    def test_discover_still_fails_when_the_projects_list_is_forbidden(self) -> None:
+        http = FakeHttpClient({("GET", "https://firebase.googleapis.com/v1beta1/projects"): [(403, "{}")]})
+        with self.assertRaises(FirebaseApiError):
+            discover(self.connection, access_token="tok", http_client=http, now=self.now)
+
     def test_query_sorts_reverse_timeseries_chronologically_and_paginates(self) -> None:
         ts_url = "https://monitoring.googleapis.com/v3/projects/mi-app-escolar-123/timeSeries"
         http = FakeHttpClient({

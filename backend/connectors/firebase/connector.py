@@ -358,13 +358,20 @@ def _had_activity(http_client: HttpClient, access_token: str, project_id: str, s
     """Whether any key metric of the service has data in the history Cloud Monitoring keeps."""
     url = f"{CLOUD_MONITORING_BASE}/projects/{project_id}/timeSeries"
     for entry in _CURATED_METRICS[service_key]:
-        payload = _api_request(http_client, "GET", url, access_token, params={
-            "filter": _build_monitoring_filter(entry["metric"], None),
-            "interval.startTime": _iso(moment - HISTORY),
-            "interval.endTime": _iso(moment),
-            "view": "HEADERS",
-            "pageSize": "1",
-        })
+        try:
+            payload = _api_request(http_client, "GET", url, access_token, params={
+                "filter": _build_monitoring_filter(entry["metric"], None),
+                "interval.startTime": _iso(moment - HISTORY),
+                "interval.endTime": _iso(moment),
+                "view": "HEADERS",
+                "pageSize": "1",
+            })
+        except FirebaseApiError as error:
+            # Google answers 403 to the history of a product the project never set up (Hosting without a site):
+            # that product is simply not used, and the rest of the project can still be read.
+            if error.code != "forbidden":
+                raise
+            continue
         if payload.get("timeSeries"):
             return True
     return False
