@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { AlertEvent } from '../api/types'
-import { firingRuleIds, healthInfo, monthRange, relativeTime, usd, worstOrigin } from './format'
+import { firingRuleIds, healthInfo, monthRange, num, relativeTime, usd, worstOrigin } from './format'
 
 const ev = (id: string, ruleId: string, state: AlertEvent['state'], at: string): AlertEvent => ({ id, ruleId, state, at, value: 1, threshold: 1, message: id })
 
 describe('format', () => {
   it('formats USD with two decimals', () => expect(usd(35.3)).toBe('$35.30'))
+  it('rounds metric values to two decimals', () => {
+    expect(num(1532.8937799169394)).toBe('1,532.89')
+    expect(num(5)).toBe('5')
+    expect(num(0.004)).toBe('0')
+  })
   it('says how long ago', () => {
     const now = new Date('2026-12-12T18:00:00Z')
     expect(relativeTime('2026-12-12T17:59:50Z', now)).toBe('justo ahora')

@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import type { Dashboard, MetricDescriptor, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { metricTitles, pickMetrics, refKey, seriesFor } from '../lib/metrics'
-import { relativeTime, usd } from '../lib/format'
+import { num, relativeTime, usd } from '../lib/format'
 import { isPinned } from '../lib/pins'
 import { usePins } from '../lib/usePins'
 import { Async, Empty } from '../ui/State'
@@ -70,7 +70,7 @@ function MetricCards({ serviceName, metrics, series, dashboard }: { serviceName:
             <section className="card" key={refKey(m.ref)} aria-label={title}>
               <div className="kpi-head"><h2>{title}</h2>{s && <Prov p={s.provenance} />}</div>
               {m.description && <p className="muted small">{m.description}</p>}
-              {last && <p className="kpi-value">{last.v} <span className="muted small">{m.unit}</span></p>}
+              {last && <p className="kpi-value">{num(last.v)} <span className="muted small">{m.unit}</span></p>}
               {s ? <LineChart series={s} /> : <Empty>Sin datos para esta métrica.</Empty>}
               {m.suggestedAlert && <p className="muted small">Alerta sugerida: {m.suggestedAlert.op === 'gt' ? 'más de' : 'menos de'} {m.suggestedAlert.value} en {m.suggestedAlert.windowMinutes} min · <Link to="/alertas">crear regla</Link></p>}
               {pins.dashboard && (

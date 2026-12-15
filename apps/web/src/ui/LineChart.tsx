@@ -1,5 +1,5 @@
 import type { Series } from '../api/types'
-import { clock } from '../lib/format'
+import { clock, num } from '../lib/format'
 
 const W = 640, H = 180, PAD = { l: 44, r: 12, t: 10, b: 24 }
 
@@ -25,7 +25,7 @@ export function LineChart({ series }: { series: Series }) {
   const mid = pts[Math.floor(pts.length / 2)]
   return (
     <figure className="chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${series.label}: último valor ${last.v} ${series.unit}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${series.label}: último valor ${num(last.v)} ${series.unit}`}>
         {ticks.map((v) => (
           <g key={v}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="grid" />
@@ -42,7 +42,7 @@ export function LineChart({ series }: { series: Series }) {
         <summary>Ver los datos en tabla</summary>
         <table>
           <thead><tr><th scope="col">Hora</th><th scope="col">{series.label} ({series.unit})</th></tr></thead>
-          <tbody>{pts.map((p) => <tr key={p.t}><td>{clock(p.t)}</td><td className="num">{p.v}</td></tr>)}</tbody>
+          <tbody>{pts.map((p) => <tr key={p.t}><td>{clock(p.t)}</td><td className="num">{num(p.v)}</td></tr>)}</tbody>
         </table>
       </details>
     </figure>
