@@ -1,0 +1,1 @@
+El tablero ya se puede recorrer en el navegador: panel con servicios, costos y alertas, detalle de cada servicio con gráficas, reglas de alerta, conexión de cuentas y copiloto, con los datos de ejemplo del contrato.

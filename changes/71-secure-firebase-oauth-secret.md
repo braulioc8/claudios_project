@@ -1,0 +1,1 @@
+La pila entrega el secreto del cliente OAuth de Firebase desde AWS Secrets Manager mediante `FirebaseClientSecretArn`, con permiso de lectura limitado al ARN configurado y a las funciones API/evaluadora. La plantilla exige configurar juntos el ID y el ARN. El flujo OAuth real sigue pendiente de validación.

@@ -1,0 +1,1 @@
+Se puede fijar una métrica del detalle de un servicio en el tablero y verla en el Panel, y quitarla desde cualquiera de los dos lados; una métrica solo aparece como fijada cuando la API confirma el guardado, y sin API se guarda solo mientras dura la página y se marca como demo.

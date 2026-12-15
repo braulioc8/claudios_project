@@ -4,7 +4,7 @@
     "service": "AWS/Lambda",
     "at": "2026-12-12T17:52:13Z",
     "level": "error",
-    "message": "claudios-chaos: Simulated failure (scenario lambda-errors)",
+    "message": "claudios-demo-chaos: Simulated failure (scenario lambda-errors)",
     "provenance": {
       "origin": "demo",
       "fetchedAt": "2026-12-12T18:00:00Z"

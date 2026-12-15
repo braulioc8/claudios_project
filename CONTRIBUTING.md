@@ -6,8 +6,9 @@ paralelo y que todo converja en un solo producto. Las versiones y los nombres de
 
 ## 0. Arranque (una sola vez, al fusionar los fundamentos en `main`)
 
-Lo hace el integrador (rol Plataforma) en este orden, y marca cada paso en el PR de fundamentos. Hasta que esté
-hecho, nadie puede crear ramas de tarea: el resto de este documento lo supone.
+**Hecho el 2026-12-12** (pasos 1 a 4: etiqueta `v0.0.0`, rama del hito, etiquetas e issues #3 a #16 en el hito de
+GitHub "v0.1.0: entrega del hackathon"). Los pasos 5 y 6 están en el issue #3. Se conserva como referencia para el
+próximo hito: lo hace el integrador (rol Plataforma), en este orden.
 
 1. Etiquetar el commit de merge como la versión base y subir la etiqueta:
    `git fetch origin && git tag v0.0.0 origin/main && git push origin v0.0.0`.
@@ -36,8 +37,10 @@ issue (abierto) -> TOMO (asignado, rama, worktree) -> commits -> PR a la rama de
 - Un issue es una pieza que una persona termina sola y que se puede revisar sola. Si es más grande, divídelo y
   enlaza las partes (`Parte de #N`).
 - Etiquetas: un `tipo:`, al menos un `area:`, y `prioridad:` cuando se conozca (ver §2). Las plantillas ponen el tipo.
+- Hito de GitHub: todo lo que entra en la entrega va en **v0.1.0: entrega del hackathon** (su barra de avance muestra
+  cuánto falta). Lo que queda para después, sin hito.
 - Un agente que abre issues por línea de comandos o API no recibe las etiquetas de la plantilla: las pasa él
-  (`gh issue create --title "..." --body "..." --label "tipo: tarea" --label "area: tablero"`) y sigue la estructura
+  (`gh issue create --title "..." --body "..." --label "tipo: tarea" --label "area: tablero" --milestone "v0.1.0: entrega del hackathon"`) y sigue la estructura
   de la plantilla en el cuerpo.
 
 ### 1.2 Tomar un issue
@@ -80,13 +83,16 @@ issue (abierto) -> TOMO (asignado, rama, worktree) -> commits -> PR a la rama de
 
 ### 1.6 Después del merge
 - **Automático** (`.github/workflows/after-merge.yml`): se cierran los issues de `Closes #N` (GitHub solo lo hace
-  solo cuando el destino es `main`) y se borra la rama remota. Las ramas `main` y `*/toward-*` nunca se borran.
+  solo cuando el destino es `main`) y se borra la rama remota, solo si su nombre sigue `docs/process/versionado.md` (tarea o arreglo). `main`, las ramas
+  `*/toward-*` y cualquier rama con otro nombre nunca se borran.
 - **Tú**, en tu máquina:
   ```bash
   git worktree remove ../claudios-<issue>
-  git branch -d v0.0.0/<issue>-<verbo>-<parte>
   git fetch --prune
+  git branch -D v0.0.0/<issue>-<verbo>-<parte>
   ```
+  Con "Squash and merge", el commit que entra al hito es nuevo, así que `git branch -d` responde que la rama "no está
+  fusionada". Usa `-D` solo después de ver el PR como **Merged** en GitHub.
 - Si el trabajo dejó algo pendiente, ábrelo como issue nuevo antes de cerrar la sesión. Lo pendiente vive en
   issues, nunca en un comentario de código ni en tu memoria.
 

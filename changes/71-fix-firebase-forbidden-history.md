@@ -1,0 +1,1 @@
+Firebase: un producto que el proyecto nunca configuró (por ejemplo Hosting sin sitio) ya no tumba la conexión. Google responde 403 al historial de ese producto; ahora se toma como «no se usa» y se muestran los demás servicios del proyecto.
