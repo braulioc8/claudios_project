@@ -3,6 +3,10 @@ import type { AlertEvent, Health, Origin } from '../api/types'
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 export const usd = (n: number): string => money.format(n)
 
+const metric = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 })
+/** A metric value as people read it: at most two decimals and thousands separators (1532.89377 → "1,532.89"). */
+export const num = (n: number): string => metric.format(n)
+
 /** "hace 2 min", "hace 3 h", "hace 2 d". Anything under 45 s reads as "justo ahora". */
 export function relativeTime(iso: string, now: Date = new Date()): string {
   const seconds = Math.round((now.getTime() - new Date(iso).getTime()) / 1000)

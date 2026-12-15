@@ -4,7 +4,7 @@ import type { Dashboard, Series } from '../api/types'
 import { useData } from '../lib/useData'
 import { isMissing, settleAll } from '../lib/settle'
 import { Unreadable } from '../ui/Unreadable'
-import { clock, firingRuleIds, monthRange, relativeTime, usd, worstOrigin } from '../lib/format'
+import { clock, firingRuleIds, monthRange, num, relativeTime, usd, worstOrigin } from '../lib/format'
 import { refKey, seriesFor } from '../lib/metrics'
 import { loadedKeys, pinnedItems } from '../lib/pins'
 import { usePins } from '../lib/usePins'
@@ -173,7 +173,7 @@ function Fijadas({ dashboard, series, seriesFailed }: { dashboard: Dashboard; se
             return (
               <section className="card" key={key} aria-label={title}>
                 <div className="kpi-head"><h3>{title}</h3>{s && <Prov p={s.provenance} />}</div>
-                {last && s && <p className="kpi-value">{last.v} <span className="muted small">{s.unit}</span></p>}
+                {last && s && <p className="kpi-value">{num(last.v)} <span className="muted small">{s.unit}</span></p>}
                 {s ? <LineChart series={s} /> : (
                   <Empty>
                     {!loaded.has(refKey(ref))
