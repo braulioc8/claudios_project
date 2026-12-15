@@ -10,7 +10,7 @@ de diciembre de 2026.
 | | |
 |---|---|
 | **Demo en línea** | <https://v0-0-0-toward-v0-1-0.d3n9ztdf6mm4bv.amplifyapp.com> (AWS Amplify Hosting) |
-| **Video de presentación (5 min)** | ENLACE_DE_YOUTUBE |
+| **Video de presentación (5 min)** | <https://youtu.be/xVle8QYRHXY> |
 
 La demo se abre sin iniciar sesión y muestra datos reales de una cuenta de AWS, un proyecto de Supabase y uno de
 Firebase. Las acciones que escriben (conectar cuentas, crear reglas, fijar métricas y simular incidentes) piden la
