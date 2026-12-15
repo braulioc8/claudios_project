@@ -34,11 +34,19 @@ sam deploy --template-file template.yaml --stack-name claudios-<tu-nombre> --reg
   | Dónde se crea | Organización → OAuth Apps | Google Cloud → APIs y servicios → Credenciales → ID de cliente OAuth (aplicación web) |
   | Dirección de retorno | `<ApiUrl>/connections/supabase/callback` | `<ApiUrl>/connections/firebase/callback` |
   | Permisos | Lectura de Projects y de Analytics | `firebase.readonly`, `monitoring.read` y `logging.read` |
-  | Parámetros | `SupabaseClientId`, `SupabaseClientSecret` | `FirebaseClientId`, `FirebaseClientSecret` |
+  | Parámetros | `SupabaseClientId`, `SupabaseClientSecretArn` | `FirebaseClientId`, `FirebaseClientSecretArn` |
   | Si hay varios proyectos | `SupabaseProject=<ref>` | `FirebaseProject=<id>` |
 
   En Google, activa las API de Firebase Management, Cloud Monitoring y Cloud Logging, y agrega como usuario de prueba la
   cuenta que va a autorizar. `DashboardUrl=<dirección del tablero>` hace que la persona vuelva a él al terminar.
+- Para Supabase y Firebase, crea en Secrets Manager de la misma cuenta y región un secreto con el valor únicamente del
+  client secret de OAuth: `claudios/oauth-clients/supabase/demo` o `claudios/oauth-clients/firebase/demo`. Configura
+  `SupabaseClientSecretArn` o `FirebaseClientSecretArn` con el ARN correspondiente. La pila entrega solo esos ARN a las
+  Lambdas y limita `secretsmanager:GetSecretValue` al secreto configurado y a las funciones API y evaluadora. Guarda
+  estos secretos fuera de `claudios/supabase/demo/*` y `claudios/firebase/demo/*`, que el runtime reserva para tokens
+  de conexión. Configura cada ID y ARN juntos; la plantilla rechaza una configuración parcial. No pases el secreto
+  como parámetro de CloudFormation ni como variable de entorno. En desarrollo local se puede usar
+  `SUPABASE_CLIENT_SECRET` o `FIREBASE_CLIENT_SECRET` en un `.env` ignorado por Git.
   El paso a paso de Google está en [«Configurar Firebase»](#configurar-firebase-paso-a-paso).
 - **Lecturas públicas:** cualquiera que tenga la URL puede consultar servicios, métricas, costos del mes y registros
   de la conexión AWS indicada por `PublicAwsConnectionId`. Si el parámetro queda vacío, esa cuenta no se muestra a
@@ -80,10 +88,11 @@ el plan gratuito (Spark). En la consola de Google Cloud, con ese proyecto elegid
 5. **Cliente:** «Clients» → «Create client» → «Web application». En «Authorized redirect URIs» va exactamente
    `<ApiUrl>/connections/firebase/callback`, sin barra final. «Authorized JavaScript origins» queda vacío. Google avisa
    que un cambio puede tardar de cinco minutos a unas horas en aplicarse.
-6. **Secreto:** cópialo al crear el cliente, porque puede no volver a mostrarse, y pásalo por un canal privado a quien
-   despliega. Nunca va al repositorio, a un issue ni a una captura.
-7. **Despliegue:** actualiza la pila con `FirebaseClientId`, `FirebaseClientSecret`, `FirebaseProject` y `DashboardUrl`,
-   y conserva los valores de los demás parámetros.
+6. **Secreto:** guárdalo como valor de un secreto de AWS Secrets Manager llamado
+   `claudios/oauth-clients/firebase/demo`, en la misma cuenta y región de la pila. No lo pongas en un issue, captura,
+   repositorio, parámetro de CloudFormation ni variable de entorno.
+7. **Despliegue:** actualiza la pila con `FirebaseClientId`, `FirebaseClientSecretArn` (el ARN de Secrets Manager),
+   `FirebaseProject` y `DashboardUrl`, y conserva los valores de los demás parámetros.
 8. **Conexión:** en el tablero, «Conectar cuentas», escribe la clave del equipo, elige Firebase y acepta el permiso de
    Google con el usuario de prueba.
 
